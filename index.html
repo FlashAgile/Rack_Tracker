@@ -349,7 +349,7 @@
             </div>
             <div class="bg-gray-900 p-6 rounded-2xl border border-gray-800 shadow-xl space-y-4">
                 <h2 class="text-xl font-bold text-green-300">Update Test % from Pasted Text</h2>
-                <p class="text-sm text-gray-300">Paste copied text from the test system — one rack per line, with the rack serial and its test %. A header row with Serial and Test % works too. Matching racks on the selected date get their Test % updated and their Test station follows the % automatically. Nothing changes until you hit Apply.</p>
+                <p class="text-sm text-gray-300">Paste the exact same copied text you use for the Floor Map import — one rack per line, with the rack serial and its test %. A header row with Serial and Test % works too. Matching racks on the selected date get their Test % updated and their Test station follows the % automatically. Nothing changes until you hit Apply.</p>
                 <textarea id="testUpdateInput" rows="8" oninput="renderTestUpdateResults()"
                     placeholder="Paste the copied text here...&#10;e.g.&#9;MGX1234&#9;78%&#10;MGX5678&#9;100%"
                     class="w-full bg-gray-950 p-4 rounded-lg border border-gray-700 text-white text-sm font-mono focus:outline-none focus:border-green-500 transition"></textarea>
@@ -1039,6 +1039,29 @@
                 const pIdx = header.findIndex(name => percentAliases.includes(name));
                 rows.slice(headerIndex + 1).forEach(cells => addPair(cells[sIdx], cells[pIdx]));
             } else {
+                // Same positional format as the floor-map paste: a
+                // "ZORA01" line, with the serial split across the two
+                // lines before it and the test % on the line after it.
+                lines.forEach((value, index) => {
+                    if (!/^ZORA01$/i.test(value) || index < 3) return;
+                    const serialPrefix = lines[index - 2];
+                    const serialSuffix = lines[index - 1];
+                    const percent = lines[index + 1] || '';
+                    if (!/^[A-Z0-9-]+$/i.test(lines[index - 3]) ||
+                        !/^[A-Z0-9]+$/i.test(serialPrefix) ||
+                        !/^\d+$/.test(serialSuffix) ||
+                        !/^\d+(?:\.\d+)?%$/.test(percent)) return;
+                    addPair(`${serialPrefix}${serialSuffix}`, percent);
+                });
+                // Same row format as the floor-map paste: a row containing
+                // a standalone ZORA01 cell, with the serial and % in the
+                // other cells.
+                rows.filter(cells => cells.some(value => /\bZORA01\b/i.test(value)))
+                    .forEach(cells => {
+                        const values = cells.filter(value => !/^ZORA01$/i.test(value));
+                        addPair(values[1], values[3]);
+                    });
+                // Generic fallback: any line with a serial and a % on it.
                 lines.forEach((line, i) => {
                     const cells = rows[i];
                     const pctCell = cells.find(cell => /^\d+(?:\.\d+)?\s*%$/.test(cell));
