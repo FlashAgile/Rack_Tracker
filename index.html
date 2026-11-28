@@ -237,11 +237,11 @@
                     <table class="w-full text-left text-sm">
                         <thead class="bg-gray-800 text-[11px] text-gray-400 uppercase tracking-widest">
                             <tr>
-                                <th class="px-6 py-3">Rack ID</th>
-                                <th class="px-6 py-3">Test</th>
-                                <th class="px-6 py-3">Test %</th>
-                                <th class="px-6 py-3">Location</th>
-                                <th class="px-6 py-3">Checked By</th>
+                                <th class="px-6 py-3 sort-header" data-watch-sort-key="serial" onclick="setWatchSort('serial')">Rack ID ↕</th>
+                                <th class="px-6 py-3 sort-header" data-watch-sort-key="test" onclick="setWatchSort('test')">Test ↕</th>
+                                <th class="px-6 py-3 sort-header" data-watch-sort-key="testPercent" onclick="setWatchSort('testPercent')">Test % ↕</th>
+                                <th class="px-6 py-3 sort-header" data-watch-sort-key="location" onclick="setWatchSort('location')">Location ↕</th>
+                                <th class="px-6 py-3 sort-header" data-watch-sort-key="checkedBy" onclick="setWatchSort('checkedBy')">Checked By ↕</th>
                             </tr>
                         </thead>
                         <tbody id="watchTableBody" class="divide-y divide-gray-800"></tbody>
@@ -656,6 +656,8 @@
         const tempAuth = { user: 'TempUser', pass: '1234' };
 
         let currentSort = { key: 'serial', dir: 'asc' };
+        // Watch List sort state — defaults to highest % first.
+        let watchSort = { key: 'testPercent', dir: 'desc' };
         let allRacks = safeParse('rackTrackerDB', {});
         let checkinQueue = safeParse('rackCheckinQueue', {});
         let techs = safeParse('rackTrackerTechs', []);
@@ -1901,6 +1903,7 @@ ${stationLines}`;
             const cTbody = document.getElementById('checkedOutTableBody');
             aTbody.innerHTML = ''; pTbody.innerHTML = ''; cTbody.innerHTML = '';
             updateSortIndicators();
+            updateWatchSortIndicators();
 
             let current = [...(allRacks[date] || [])];
             current.sort((a, b) => {
@@ -1999,16 +2002,30 @@ ${stationLines}`;
             // TE (test engineers — hands-off until they advise) or AWS
             // (under review by the customer — also do-not-touch). Derived
             // live from the same data, so passing or checking out a rack
-            // removes it from here automatically. Highest % first —
-            // closest to done.
+            // removes it from here automatically. Sorted by the Watch
+            // List's own sort pick (default: highest % first).
             const WATCH_MIN_PERCENT = 77;
             const WATCH_EXCLUDED_TECHS = ['TE', 'AWS'];
+            const watchDir = watchSort.dir === 'asc' ? 1 : -1;
+            const watchCompare = (a, b) => {
+                if (watchSort.key === 'testPercent') {
+                    return (a.pct - b.pct) * watchDir || naturalCompare(a.rack.serial, b.rack.serial);
+                }
+                const aVal = (a.rack[watchSort.key] || '').toString();
+                const bVal = (b.rack[watchSort.key] || '').toString();
+                if (!aVal && bVal) return 1;   // blanks last either way
+                if (aVal && !bVal) return -1;
+                const cmp = (watchSort.key === 'serial' || watchSort.key === 'location')
+                    ? naturalCompare(aVal, bVal)
+                    : aVal.localeCompare(bVal);
+                return cmp * watchDir;
+            };
             const watchList = current
                 .filter(r => r.active)
                 .map(r => ({ rack: r, pct: Number(String(r.testPercent || '').trim().replace(/%$/, '')) }))
                 .filter(({ rack, pct }) => !isNaN(pct) && pct >= WATCH_MIN_PERCENT &&
                     !WATCH_EXCLUDED_TECHS.includes((rack.checkedBy || '').trim().toUpperCase()))
-                .sort((a, b) => b.pct - a.pct || naturalCompare(a.rack.serial, b.rack.serial));
+                .sort(watchCompare);
             const wTbody = document.getElementById('watchTableBody');
             wTbody.innerHTML = watchList.length === 0
                 ? '<tr><td colspan="5" class="px-6 py-4 text-gray-500">No racks at 77% or higher outside TE and AWS — all caught up.</td></tr>'
@@ -2581,6 +2598,23 @@ ${stationLines}`;
             if (currentSort.key === key) currentSort.dir = currentSort.dir === 'asc' ? 'desc' : 'asc';
             else { currentSort.key = key; currentSort.dir = 'asc'; }
             loadAndDisplayReport();
+        }
+
+        // Watch List sorting — its own state, so it never disturbs the
+        // Active table's sort. % defaults to highest first; text
+        // columns default to A→Z. Clicking a header again reverses it.
+        function setWatchSort(key) {
+            if (watchSort.key === key) watchSort.dir = watchSort.dir === 'asc' ? 'desc' : 'asc';
+            else { watchSort.key = key; watchSort.dir = key === 'testPercent' ? 'desc' : 'asc'; }
+            loadAndDisplayReport();
+        }
+
+        function updateWatchSortIndicators() {
+            document.querySelectorAll('[data-watch-sort-key]').forEach(th => {
+                const key = th.dataset.watchSortKey;
+                const label = { serial: 'Rack ID', test: 'Test', testPercent: 'Test %', location: 'Location', checkedBy: 'Checked By' }[key] || key;
+                th.textContent = label + (watchSort.key === key ? (watchSort.dir === 'asc' ? ' ▲' : ' ▼') : ' ↕');
+            });
         }
 
         // Q8: every value in the report is escaped with escapeHtml.
