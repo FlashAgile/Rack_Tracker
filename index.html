@@ -187,7 +187,10 @@
             <div class="rounded-2xl overflow-hidden shadow-xl border border-emerald-900/30">
                 <div class="bg-emerald-900/20 px-6 py-4 border-b border-gray-800 flex justify-between items-center">
                     <h3 class="text-lg font-bold text-emerald-400">Active Racks</h3>
-                    <span id="activeCount" class="text-xs font-mono bg-emerald-900/50 px-2 py-1 rounded border border-emerald-700 text-emerald-300">0 Units</span>
+                    <div class="flex items-center gap-2">
+                        <span id="staleCount" class="hidden text-xs font-mono bg-amber-900/50 px-2 py-1 rounded border border-amber-700 text-amber-300">0 stale</span>
+                        <span id="activeCount" class="text-xs font-mono bg-emerald-900/50 px-2 py-1 rounded border border-emerald-700 text-emerald-300">0 Units</span>
+                    </div>
                 </div>
                 <div class="bg-gray-900 px-4 py-3 border-b border-gray-800 flex flex-col gap-2 md:flex-row md:items-center">
                     <input type="search" id="activeSearch" placeholder="Search serial, location, or tech…" aria-label="Search active racks" oninput="loadAndDisplayReport()" class="flex-1 bg-gray-800 p-3 rounded-lg border border-gray-700 text-white min-h-[48px]">
@@ -1844,6 +1847,31 @@ ${stationLines}`;
             });
         }
 
+        // ── Stale-rack flags ────────────────────────────────────────
+        // A rack is stale when it has sat at the exact same test % on
+        // each of the last STALE_PRIOR_DAYS days it was tracked (so
+        // STALE_PRIOR_DAYS + 1 days running, including today). Days with
+        // no records at all (weekends, days off) are skipped, not counted
+        // against the streak. Racks with no test % yet are never stale.
+        const STALE_PRIOR_DAYS = 2;
+        function stalePriorDays(serial, percent, date) {
+            const target = Number(String(percent || '').trim().replace(/%$/, ''));
+            if (isNaN(target)) return 0;
+            const key = String(serial || '').trim().toUpperCase();
+            if (!key) return 0;
+            const priorDates = Object.keys(allRacks).filter(d => d < date).sort().reverse();
+            let streak = 0;
+            for (const d of priorDates) {
+                const prev = (allRacks[d] || []).find(r =>
+                    String(r.serial || '').trim().toUpperCase() === key && r.active);
+                if (!prev) break;
+                const prevPct = Number(String(prev.testPercent || '').trim().replace(/%$/, ''));
+                if (isNaN(prevPct) || prevPct !== target) break;
+                streak++;
+            }
+            return streak;
+        }
+
         function loadAndDisplayReport() {
             const date = getDateInput().value;
             const aTbody = document.getElementById('activeTableBody');
@@ -1864,18 +1892,25 @@ ${stationLines}`;
                 return aVal < bVal ? (currentSort.dir === 'asc' ? -1 : 1) : (currentSort.dir === 'asc' ? 1 : -1);
             });
 
+            let staleTotal = 0;
             current.forEach(r => {
                 const testSelect = `<select onchange="updateField('${date}', '${r.id}', 'test', this.value)" class="bg-gray-800 text-xs p-1 rounded border border-gray-700">${stations.map(s => `<option value="${s}" ${r.test === s ? 'selected' : ''}>${s}</option>`).join('')}</select>`;
 
                 if (r.active) {
+                    const stale = stalePriorDays(r.serial, r.testPercent, date);
+                    const isStale = stale >= STALE_PRIOR_DAYS;
+                    if (isStale) staleTotal++;
                     if (!matchesActiveFilter(r)) return;
-                    aTbody.innerHTML += `<tr>
+                    const staleBadge = isStale
+                        ? ` <span class="inline-block ml-2 px-2 py-0.5 rounded text-[11px] font-bold bg-amber-500 text-black" title="Same test % for ${stale + 1} days running">⚠ STALE ${stale + 1}d</span>`
+                        : '';
+                    aTbody.innerHTML += `<tr${isStale ? ' class="bg-amber-900/20"' : ''}>
                         <td class="px-6 py-4 text-gray-500 font-mono text-[10px]">${date}</td>
                         <td class="px-6 py-4 font-bold text-blue-400">
                             <div contenteditable="true" onblur="updateField('${date}', '${r.id}', 'serial', this.innerText.trim())">${escapeHtml(r.serial)}</div>
                         </td>
                         <td class="px-6 py-4">${testSelect}</td>
-                        <td class="px-6 py-4"><div contenteditable="true" onblur="updateField('${date}', '${r.id}', 'testPercent', this.innerText.trim())">${escapeHtml(r.testPercent || '')}</div></td>
+                        <td class="px-6 py-4"><div contenteditable="true" onblur="updateField('${date}', '${r.id}', 'testPercent', this.innerText.trim())">${escapeHtml(r.testPercent || '')}</div>${staleBadge}</td>
                         <td class="px-6 py-4">
                             <div contenteditable="true" onblur="updateField('${date}', '${r.id}', 'location', this.innerText.trim())">${escapeHtml(r.location || '--')}</div>
                         </td>
@@ -1924,6 +1959,11 @@ ${stationLines}`;
                 aTbody.innerHTML = `<tr><td colspan="8" class="px-6 py-6 text-center text-gray-500 text-sm italic">No active racks match the search / filters. <button type="button" onclick="clearActiveFilters()" class="underline text-blue-300">Clear filters</button></td></tr>`;
             }
             document.getElementById('activeCount').innerText = `${current.filter(r => r.active).length} Units`;
+            const staleEl = document.getElementById('staleCount');
+            if (staleEl) {
+                staleEl.textContent = `${staleTotal} stale`;
+                staleEl.classList.toggle('hidden', staleTotal === 0);
+            }
             document.getElementById('passedCount').innerText = `${current.filter(r => r.passed).length} Units`;
             document.getElementById('checkedOutCount').innerText = `${current.filter(r => r.checkedOut).length} Units`;
 
