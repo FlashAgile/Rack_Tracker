@@ -1904,7 +1904,13 @@ ${stationLines}`;
                     const staleBadge = isStale
                         ? ` <span class="inline-block ml-2 px-2 py-0.5 rounded text-[11px] font-bold bg-amber-500 text-black" title="Same test % for ${stale + 1} days running">⚠ STALE ${stale + 1}d</span>`
                         : '';
-                    aTbody.innerHTML += `<tr${isStale ? ' class="bg-amber-900/20"' : ''}>
+                    // 100% rows read green so they're easy to spot before
+                    // Pass All; green wins over the amber stale tint, but a
+                    // stale 100% rack still keeps its STALE badge.
+                    const rowClass = is100Percent(r.testPercent)
+                        ? ' class="bg-emerald-900/25"'
+                        : isStale ? ' class="bg-amber-900/20"' : '';
+                    aTbody.innerHTML += `<tr${rowClass}>
                         <td class="px-6 py-4 text-gray-500 font-mono text-[10px]">${date}</td>
                         <td class="px-6 py-4 font-bold text-blue-400">
                             <div contenteditable="true" onblur="updateField('${date}', '${r.id}', 'serial', this.innerText.trim())">${escapeHtml(r.serial)}</div>
