@@ -433,7 +433,16 @@
             <button onclick="toggleModal('checkoutModal')" class="absolute top-6 right-6 text-gray-500 hover:text-white">✕</button>
             <h3 class="text-2xl font-bold text-orange-400">Check Out for Repair</h3>
             <div class="space-y-4">
-                <select id="checkoutRackSelector" class="w-full bg-gray-800 p-3 rounded-lg border border-gray-700 text-white"></select>
+                <div class="space-y-2">
+                    <div class="flex items-center justify-between">
+                        <label class="text-xs text-gray-500 uppercase">Racks to Check Out</label>
+                        <div class="space-x-3 text-xs">
+                            <button type="button" onclick="setAllCheckoutBoxes(true)" class="text-orange-400 hover:text-orange-300 font-bold">Select all</button>
+                            <button type="button" onclick="setAllCheckoutBoxes(false)" class="text-gray-400 hover:text-white font-bold">Clear</button>
+                        </div>
+                    </div>
+                    <div id="checkoutRackList" class="max-h-56 overflow-y-auto space-y-1 bg-gray-800 p-3 rounded-lg border border-gray-700"></div>
+                </div>
                 <div class="space-y-2">
                     <label class="text-xs text-gray-500 uppercase">Update Test Station</label>
                     <select id="checkoutTest" class="w-full bg-gray-800 p-3 rounded-lg border border-gray-700 text-white">
@@ -1738,18 +1747,55 @@ ${stationLines}`;
                 .replace(/"/g, '&quot;');
         }
 
+        // Batch Check Out: tick one or many racks, one reason and one test
+        // station apply to all of them. The batch can be undone from the
+        // toast for 30 seconds; checked-out racks can also be clicked back
+        // to Active one by one from the Checked Out table, as before.
+        let lastCheckoutBatch = null; // { date, items: [{ id, test, issuesFound }] }
         function confirmCheckout() {
-            const id = String(document.getElementById('checkoutRackSelector').value);
+            const date = getDateInput().value;
             const reason = document.getElementById('checkoutReason').value;
             const test = document.getElementById('checkoutTest').value;
-            const date = getDateInput().value;
-            const idx = (allRacks[date] || []).findIndex(r => String(r.id) === id);
-            if (idx !== -1) {
-                Object.assign(allRacks[date][idx], { active: false, checkedOut: true, issuesFound: reason, test });
-                syncAndRefresh();
-                toggleModal('checkoutModal');
-                document.getElementById('checkoutReason').value = '';
-            }
+            const ids = [...document.querySelectorAll('#checkoutRackList input[type="checkbox"]:checked')].map(cb => String(cb.value));
+            if (!ids.length) return;
+            const targets = (allRacks[date] || []).filter(r => r.active && ids.includes(String(r.id)));
+            if (!targets.length) return;
+            lastCheckoutBatch = {
+                date,
+                items: targets.map(r => ({ id: String(r.id), test: r.test, issuesFound: r.issuesFound }))
+            };
+            targets.forEach(r => Object.assign(r, { active: false, checkedOut: true, issuesFound: reason, test }));
+            syncAndRefresh();
+            toggleModal('checkoutModal');
+            document.getElementById('checkoutReason').value = '';
+            showToast(`Checked out ${targets.length} rack${targets.length === 1 ? '' : 's'} for repair.`, 'ok', 'Undo', undoCheckoutBatch);
+        }
+
+        function undoCheckoutBatch() {
+            if (!lastCheckoutBatch) return;
+            const { date, items } = lastCheckoutBatch;
+            let restored = 0;
+            items.forEach(saved => {
+                const rack = (allRacks[date] || []).find(r => String(r.id) === saved.id);
+                if (!rack || !rack.checkedOut) return;
+                Object.assign(rack, { active: true, checkedOut: false, test: saved.test, issuesFound: saved.issuesFound });
+                restored++;
+            });
+            lastCheckoutBatch = null;
+            syncAndRefresh();
+            showToast(`Undid Check Out — ${restored} rack${restored === 1 ? '' : 's'} back to Active.`, 'ok');
+        }
+
+        function setAllCheckoutBoxes(checked) {
+            document.querySelectorAll('#checkoutRackList input[type="checkbox"]').forEach(cb => { cb.checked = checked; });
+            updateCheckoutCount();
+        }
+
+        function updateCheckoutCount() {
+            const n = document.querySelectorAll('#checkoutRackList input[type="checkbox"]:checked').length;
+            const btn = document.getElementById('checkoutConfirmBtn');
+            btn.disabled = n === 0;
+            btn.textContent = n === 0 ? 'Confirm Checkout' : `Confirm Checkout (${n})`;
         }
 
         function confirmPassRack() {
@@ -1805,15 +1851,16 @@ ${stationLines}`;
         function openCheckoutModal() {
             const act = (allRacks[getDateInput().value] || []).filter(r => r.active);
             // Same label as Pass Rack: serial — location — test %, so two
-            // racks in one location are distinguishable.
+            // racks in one location are distinguishable. Tick as many as
+            // needed — the reason and test station apply to all of them.
             const pctLabel = r => {
                 const p = String(r.testPercent || '').trim();
                 return p ? ` — ${p.endsWith('%') ? p : p + '%'}` : '';
             };
-            document.getElementById('checkoutRackSelector').innerHTML = act.length === 0
-                ? '<option value="">No active racks</option>'
-                : act.map(r => `<option value="${r.id}">${escapeHtml(r.serial)}${r.location ? ' — ' + escapeHtml(r.location) : ''}${pctLabel(r)}</option>`).join('');
-            document.getElementById('checkoutConfirmBtn').disabled = act.length === 0;
+            document.getElementById('checkoutRackList').innerHTML = act.length === 0
+                ? '<p class="text-gray-400 text-sm">No active racks</p>'
+                : act.map(r => `<label class="flex items-center gap-3 py-2 px-2 rounded-lg hover:bg-gray-700/50 cursor-pointer text-white"><input type="checkbox" value="${r.id}" onchange="updateCheckoutCount()" class="w-5 h-5 shrink-0 accent-orange-500"><span class="truncate">${escapeHtml(r.serial)}${r.location ? ' — ' + escapeHtml(r.location) : ''}${pctLabel(r)}</span></label>`).join('');
+            updateCheckoutCount();
             toggleModal('checkoutModal');
         }
 
