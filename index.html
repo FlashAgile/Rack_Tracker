@@ -286,7 +286,7 @@
         <section id="floorMapTab" class="hidden max-w-[1600px] mx-auto space-y-6" role="tabpanel" aria-labelledby="floorMapTabButton">
             <div class="bg-gray-900 p-6 rounded-2xl border border-gray-800 shadow-xl space-y-4">
                 <h2 class="text-xl font-bold text-blue-300">Floor Map Data</h2>
-                <p class="text-sm text-gray-300"><span class="font-bold text-blue-300">Step 1</span> Paste → <span class="font-bold text-blue-300">Step 2</span> Review &amp; assign (fix any stage below) → <span class="font-bold text-blue-300">Step 3</span> Add to Active Racks. You can add any time — only unsaved tech assignments block adding.</p>
+                <p class="text-sm text-gray-300"><span class="font-bold text-blue-300">Step 1</span> Paste → <span class="font-bold text-blue-300">Step 2</span> Review (new racks are auto-assigned to in-office techs and saved — fix any stage below) → <span class="font-bold text-blue-300">Step 3</span> Add to Active Racks. In-office techs carry over from the last day you ticked them, so you only change them when the crew changes.</p>
                 <textarea id="floorMapInput" rows="12" oninput="renderFloorMapResults()"
                     placeholder="Paste the raw floor-map text here..."
                     class="w-full bg-gray-950 p-4 rounded-lg border border-gray-700 text-white text-sm font-mono focus:outline-none focus:border-blue-500 transition"></textarea>
@@ -363,7 +363,7 @@
             <div class="bg-gray-900 rounded-2xl border border-gray-800 shadow-xl overflow-hidden">
                 <div class="px-6 py-4 border-b border-gray-800 space-y-1">
                     <h3 class="font-bold text-gray-200">Available Techs</h3>
-                    <p id="techsInOfficeLine" class="text-sm text-gray-400">Tick the techs in office today — auto-assign uses them.</p>
+                    <p id="techsInOfficeLine" class="text-sm text-gray-400">Tick the techs in office today — auto-assign uses them. If you don't tick anyone, yesterday's crew carries over automatically.</p>
                 </div>
                 <ul id="techsList" class="divide-y divide-gray-800"></ul>
             </div>
@@ -606,11 +606,12 @@
         window.onload = function () {
             const dInput = document.getElementById('dateFilter');
             dInput.value = localDateString(); // local date, not UTC (was toISOString)
-            dInput.addEventListener('change', () => { loadExtraNotes(); loadAndDisplayReport(); renderTechs(); });
+            dInput.addEventListener('change', () => { carryOverInOfficeTechs(dInput.value); loadExtraNotes(); loadAndDisplayReport(); renderTechs(); });
 
             const savedGoal = localStorage.getItem('rackDailyGoal');
             if (savedGoal) document.getElementById('dailyGoal').value = savedGoal;
 
+            carryOverInOfficeTechs(dInput.value);
             renderTechs();
             renderBulkFloorMapTechOptions();
             renderFloorMapResults();
@@ -742,10 +743,34 @@
             return (techsInOffice[date] || []).filter(name => techs.includes(name));
         }
 
+        // Auto carry-over: if today has no in-office picks yet (key absent —
+        // an explicitly cleared day, stored as [], is left alone), copy the
+        // most recent earlier day's picks so nobody has to re-tick the same
+        // crew every morning. Returns { from, techs } or null.
+        let carriedOverInOfficeFrom = null;
+        function carryOverInOfficeTechs(date) {
+            if (date in techsInOffice) { carriedOverInOfficeFrom = null; return null; }
+            const earlier = Object.keys(techsInOffice)
+                .filter(d => d < date)
+                .sort()
+                .reverse();
+            for (const d of earlier) {
+                const names = (techsInOffice[d] || []).filter(name => techs.includes(name));
+                if (!names.length) continue;
+                techsInOffice[date] = [...names];
+                localStorage.setItem('rackTrackerTechsInOffice', JSON.stringify(techsInOffice));
+                carriedOverInOfficeFrom = d;
+                return { from: d, techs: names };
+            }
+            carriedOverInOfficeFrom = null;
+            return null;
+        }
+
         function setTechInOffice(index, inOffice) {
             const name = techs[index];
             if (!name) return;
             const date = getDateInput().value;
+            carriedOverInOfficeFrom = null; // explicit pick for today now
             if (!techsInOffice[date]) techsInOffice[date] = [];
             const list = techsInOffice[date];
             const at = list.indexOf(name);
@@ -757,6 +782,7 @@
 
         function setAllTechsInOffice(inOffice) {
             const date = getDateInput().value;
+            carriedOverInOfficeFrom = null; // explicit pick for today now
             techsInOffice[date] = inOffice ? [...techs] : [];
             localStorage.setItem('rackTrackerTechsInOffice', JSON.stringify(techsInOffice));
             renderTechs();
@@ -769,7 +795,7 @@
             const officeLine = document.getElementById('techsInOfficeLine');
             if (officeLine) {
                 officeLine.innerHTML = techs.length
-                    ? `${office.length} of ${techs.length} in office ${date} — <button type="button" onclick="setAllTechsInOffice(true)" class="underline text-blue-300">Select all</button> · <button type="button" onclick="setAllTechsInOffice(false)" class="underline text-blue-300">Clear</button>`
+                    ? `${office.length} of ${techs.length} in office ${date}${carriedOverInOfficeFrom ? ` — carried over from ${carriedOverInOfficeFrom}, change below if today is different` : ''} — <button type="button" onclick="setAllTechsInOffice(true)" class="underline text-blue-300">Select all</button> · <button type="button" onclick="setAllTechsInOffice(false)" class="underline text-blue-300">Clear</button>`
                     : 'No techs added yet.';
             }
             const entries = ['UNASSIGNED', ...techs];
@@ -906,9 +932,11 @@
             }
 
             floorMapExtractedRacks = extracted;
+            const newRackKeys = [];
             extracted.forEach(rack => {
                 const key = floorMapAssignmentKey(rack.serial);
                 if (!floorMapDraftAssignments[key]) {
+                    newRackKeys.push(key);
                     floorMapDraftAssignments[key] = {
                         selected: false,
                         pending: false,
@@ -920,6 +948,9 @@
                 }
             });
             renderFloorMapAssignments();
+            // New racks just pasted in get auto-assigned (and saved) right
+            // away — no Auto-Assign / Save clicks needed for them.
+            autoAssignNewFloorMapRacks(newRackKeys);
             document.getElementById('floorMapAddStatus').innerText = extracted.length
                 ? `${extracted.length} ZORA01 rack${extracted.length === 1 ? '' : 's'} ready to add to ${getDateInput().value}.`
                 : 'No ZORA01 racks to add.';
@@ -1015,9 +1046,41 @@
                 `${assigned} rack${assigned === 1 ? '' : 's'} staged for ${technician}. Select another group to assign a different tech, or save all staged assignments.`;
         }
 
+        // Shared splitter: hand racks to techs in contiguous runs by
+        // location (natural sort, blanks last), so each tech walks one
+        // stretch instead of criss-crossing the floor. Sets the draft
+        // technician and marks it pending; the caller saves.
+        function assignTechsEvenly(racks, office) {
+            const sorted = [...racks].sort((a, b) => {
+                const la = String(a.location || '').trim(), lb = String(b.location || '').trim();
+                if (!la && lb) return 1;
+                if (la && !lb) return -1;
+                const byLoc = naturalCompare(la, lb);
+                return byLoc !== 0 ? byLoc : naturalCompare(a.serial, b.serial);
+            });
+            const perTech = Math.floor(sorted.length / office.length);
+            const extra = sorted.length % office.length;
+            const counts = {};
+            let at = 0;
+            office.forEach((tech, i) => {
+                const size = perTech + (i < extra ? 1 : 0);
+                counts[tech] = size;
+                for (let j = 0; j < size; j++) {
+                    const rack = sorted[at++];
+                    const draft = floorMapDraftAssignments[floorMapAssignmentKey(rack.serial)];
+                    if (!draft) continue;
+                    draft.technician = tech;
+                    draft.pending = true;
+                    draft.selected = false;
+                }
+            });
+            return counts;
+        }
+
         // Auto-assign: hand the UNASSIGNED racks to today's in-office techs
         // in contiguous runs by location, so each tech walks one stretch
-        // instead of criss-crossing the floor.
+        // instead of criss-crossing the floor. Assignments are saved
+        // immediately now — no separate Save click.
         function autoAssignFloorMapTechs() {
             if (!floorMapExtractedRacks.length) {
                 showToast('Paste floor-map data first — there are no racks to assign.', 'error');
@@ -1038,33 +1101,32 @@
                 showToast('Every rack already has a tech — nothing to auto-assign.', 'error');
                 return;
             }
-            targets.sort((a, b) => {
-                const la = String(a.location || '').trim(), lb = String(b.location || '').trim();
-                if (!la && lb) return 1;
-                if (la && !lb) return -1;
-                const byLoc = naturalCompare(la, lb);
-                return byLoc !== 0 ? byLoc : naturalCompare(a.serial, b.serial);
-            });
-            const perTech = Math.floor(targets.length / office.length);
-            const extra = targets.length % office.length;
-            const counts = {};
-            let at = 0;
-            office.forEach((tech, i) => {
-                const size = perTech + (i < extra ? 1 : 0);
-                counts[tech] = size;
-                for (let j = 0; j < size; j++) {
-                    const rack = targets[at++];
-                    const draft = floorMapDraftAssignments[floorMapAssignmentKey(rack.serial)];
-                    if (!draft) continue;
-                    draft.technician = tech;
-                    draft.pending = true;
-                    draft.selected = false;
-                }
-            });
+            const counts = assignTechsEvenly(targets, office);
             const alreadyAssigned = floorMapExtractedRacks.length - targets.length;
-            renderFloorMapAssignments();
+            saveFloorMapAssignments();
             document.getElementById('floorMapSaveStatus').innerText =
-                `Auto-assigned ${targets.length} rack${targets.length === 1 ? '' : 's'} to ${office.length} tech${office.length === 1 ? '' : 's'} (neighbours kept together): ${office.map(t => `${t} ${counts[t]}`).join(', ')}.${alreadyAssigned ? ` ${alreadyAssigned} already had a tech and ${alreadyAssigned === 1 ? 'was' : 'were'} left alone.` : ''} Save staged assignments to lock them in.`;
+                `Auto-assigned ${targets.length} rack${targets.length === 1 ? '' : 's'} to ${office.length} tech${office.length === 1 ? '' : 's'} (neighbours kept together): ${office.map(t => `${t} ${counts[t]}`).join(', ')} — saved.${alreadyAssigned ? ` ${alreadyAssigned} already had a tech and ${alreadyAssigned === 1 ? 'was' : 'were'} left alone.` : ''} You can now add the racks to Active Racks.`;
+        }
+
+        // Auto-assign only racks that were just pasted in (newRackKeys):
+        // racks that already had a tech — from the paste itself or a previous
+        // assignment for that serial — are left alone. Saves immediately.
+        function autoAssignNewFloorMapRacks(newRackKeys) {
+            if (!newRackKeys || !newRackKeys.length) return;
+            const date = getDateInput().value;
+            const office = getInOfficeTechs(date);
+            if (!office.length) return;
+            const targets = floorMapExtractedRacks.filter(rack => {
+                if (!newRackKeys.includes(floorMapAssignmentKey(rack.serial))) return false;
+                const draft = floorMapDraftAssignments[floorMapAssignmentKey(rack.serial)];
+                const tech = String((draft && draft.technician) || rack.technician || 'UNASSIGNED').trim().toUpperCase();
+                return tech === 'UNASSIGNED' || tech === '';
+            });
+            if (!targets.length) return;
+            const counts = assignTechsEvenly(targets, office);
+            saveFloorMapAssignments();
+            document.getElementById('floorMapSaveStatus').innerText =
+                `Auto-assigned ${targets.length} new rack${targets.length === 1 ? '' : 's'} to ${office.length} tech${office.length === 1 ? '' : 's'}: ${office.map(t => `${t} ${counts[t]}`).join(', ')} — saved. Review above, then press Add.`;
         }
 
         function saveFloorMapAssignments() {
