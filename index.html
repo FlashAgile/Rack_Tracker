@@ -968,6 +968,18 @@
             renderTechs();
         }
 
+        // Racks currently assigned to a tech: active racks on the selected
+        // date whose Checked By matches (case-insensitive; a blank
+        // Checked By counts as UNASSIGNED). Passed and checked-out racks
+        // don't count — they're no longer assigned work.
+        function assignedRackCount(name) {
+            const date = getDateInput().value;
+            const key = String(name || '').trim().toUpperCase();
+            return (allRacks[date] || []).filter(r =>
+                r.active && (String(r.checkedBy || '').trim().toUpperCase() || 'UNASSIGNED') === key
+            ).length;
+        }
+
         function renderTechs() {
             const list = document.getElementById('techsList');
             const date = getDateInput().value;
@@ -980,18 +992,23 @@
             }
             const entries = ['UNASSIGNED', ...techs];
             list.innerHTML = entries.length
-                ? entries.map((name, index) => `<li class="flex items-center justify-between px-6 py-4">
+                ? entries.map((name, index) => {
+                    const count = assignedRackCount(name);
+                    return `<li class="flex items-center justify-between px-6 py-4">
                     <span class="flex items-center gap-3">
                         ${index === 0
                             ? '<span class="w-4 h-4"></span>'
                             : `<input type="checkbox" aria-label="Mark ${escapeHtml(name)} in office today" ${office.includes(name) ? 'checked' : ''} onchange="setTechInOffice(${index - 1}, this.checked)" class="accent-green-500 w-4 h-4 cursor-pointer">`}
                         <span class="${index === 0 ? 'text-gray-400' : 'text-white'}">${escapeHtml(name)}</span>
                     </span>
-                    ${index === 0
-                        ? '<span class="text-xs text-gray-500">Default</span>'
-                        : `<button type="button" onclick="deleteTech(${index - 1})" aria-label="Delete ${escapeHtml(name)}"
-                            class="rounded-lg px-3 py-1 text-sm font-bold text-red-400 hover:bg-red-900/30 hover:text-red-300">Delete</button>`}
-                </li>`).join('')
+                    <span class="flex items-center gap-3">
+                        <span class="text-sm font-bold ${count ? 'text-blue-300' : 'text-gray-600'}" title="Active racks assigned for ${date}">${count} rack${count === 1 ? '' : 's'}</span>
+                        ${index === 0
+                            ? '<span class="text-xs text-gray-500">Default</span>'
+                            : `<button type="button" onclick="deleteTech(${index - 1})" aria-label="Delete ${escapeHtml(name)}"
+                                class="rounded-lg px-3 py-1 text-sm font-bold text-red-400 hover:bg-red-900/30 hover:text-red-300">Delete</button>`}
+                    </span>
+                </li>`; }).join('')
                 : '<li class="px-6 py-4 text-gray-500">No techs added.</li>';
         }
 
@@ -2151,6 +2168,7 @@ ${stationLines}`;
                 </tr>`).join('');
             document.getElementById('watchCount').innerText = `${watchList.length} to watch`;
             updatePassAllButton();
+            renderTechs(); // keeps each tech's assigned-rack count current
 
             renderCheckinTable();
             updateShiftNotes();
@@ -2503,6 +2521,9 @@ ${stationLines}`;
                 }
                 localStorage.setItem('rackTrackerDB', JSON.stringify(allRacks));
                 updateShiftNotes();
+                // Reassigning a rack changes that tech's count on the Techs
+                // tab, so refresh the list right away.
+                if (field === 'checkedBy') renderTechs();
                 if (stageChanged) {
                     showToast(`Test stage updated to ${rack.test}.`);
                     loadAndDisplayReport();
