@@ -1804,9 +1804,15 @@ ${stationLines}`;
 
         function openCheckoutModal() {
             const act = (allRacks[getDateInput().value] || []).filter(r => r.active);
+            // Same label as Pass Rack: serial — location — test %, so two
+            // racks in one location are distinguishable.
+            const pctLabel = r => {
+                const p = String(r.testPercent || '').trim();
+                return p ? ` — ${p.endsWith('%') ? p : p + '%'}` : '';
+            };
             document.getElementById('checkoutRackSelector').innerHTML = act.length === 0
                 ? '<option value="">No active racks</option>'
-                : act.map(r => `<option value="${r.id}">${escapeHtml(r.serial)}</option>`).join('');
+                : act.map(r => `<option value="${r.id}">${escapeHtml(r.serial)}${r.location ? ' — ' + escapeHtml(r.location) : ''}${pctLabel(r)}</option>`).join('');
             document.getElementById('checkoutConfirmBtn').disabled = act.length === 0;
             toggleModal('checkoutModal');
         }
