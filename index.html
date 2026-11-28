@@ -232,7 +232,7 @@
                     <h3 class="text-lg font-bold text-amber-400">Watch List</h3>
                     <span id="watchCount" class="text-xs font-mono bg-amber-900/50 px-2 py-1 rounded border border-amber-700 text-amber-300">0 to watch</span>
                 </div>
-                <p class="bg-gray-900 px-6 py-2 text-xs text-gray-400 border-b border-gray-800">Unassigned racks at 77% or higher — nearly done, but nobody working them. Passing or checking out a rack removes it from here automatically.</p>
+                <p class="bg-gray-900 px-6 py-2 text-xs text-gray-400 border-b border-gray-800">Racks at 77% or higher, except ones assigned to TE — nearly done and worth watching. TE racks are hands-off until the test engineers advise. Passing or checking out a rack removes it from here automatically.</p>
                 <div class="bg-gray-900 overflow-x-auto">
                     <table class="w-full text-left text-sm">
                         <thead class="bg-gray-800 text-[11px] text-gray-400 uppercase tracking-widest">
@@ -1995,9 +1995,9 @@ ${stationLines}`;
             document.getElementById('passedCount').innerText = `${current.filter(r => r.passed).length} Units`;
             document.getElementById('checkedOutCount').innerText = `${current.filter(r => r.checkedOut).length} Units`;
 
-            // Watch List: active racks at 77%+ with no technician
-            // assigned (Checked By is UNASSIGNED or blank). Derived live
-            // from the same data, so passing or checking out a rack
+            // Watch List: active racks at 77%+ except ones assigned to
+            // TE (test engineers — hands-off until they advise). Derived
+            // live from the same data, so passing or checking out a rack
             // removes it from here automatically. Highest % first —
             // closest to done.
             const WATCH_MIN_PERCENT = 77;
@@ -2005,11 +2005,11 @@ ${stationLines}`;
                 .filter(r => r.active)
                 .map(r => ({ rack: r, pct: Number(String(r.testPercent || '').trim().replace(/%$/, '')) }))
                 .filter(({ rack, pct }) => !isNaN(pct) && pct >= WATCH_MIN_PERCENT &&
-                    ((rack.checkedBy || '').trim() === '' || (rack.checkedBy || '').trim().toUpperCase() === 'UNASSIGNED'))
+                    (rack.checkedBy || '').trim().toUpperCase() !== 'TE')
                 .sort((a, b) => b.pct - a.pct || naturalCompare(a.rack.serial, b.rack.serial));
             const wTbody = document.getElementById('watchTableBody');
             wTbody.innerHTML = watchList.length === 0
-                ? '<tr><td colspan="5" class="px-6 py-4 text-gray-500">No unassigned racks at 77% or higher — all caught up.</td></tr>'
+                ? '<tr><td colspan="5" class="px-6 py-4 text-gray-500">No racks at 77% or higher outside TE — all caught up.</td></tr>'
                 : watchList.map(({ rack }) => `<tr>
                     <td class="px-6 py-4 font-bold text-blue-400">${escapeHtml(rack.serial)}</td>
                     <td class="px-6 py-4 text-blue-300 font-bold">${escapeHtml(rack.test || '--')}</td>
