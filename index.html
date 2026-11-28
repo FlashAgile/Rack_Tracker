@@ -50,18 +50,30 @@
                 <p class="text-gray-500 text-sm mt-2">Authorized Access Only</p>
             </div>
             <form id="loginFields" class="space-y-4" onsubmit="event.preventDefault(); handleLogin();">
-                <input type="text" id="userIn" placeholder="Username" autocomplete="username" class="w-full bg-gray-800 p-3 rounded-lg border border-gray-700 text-white">
+                <input type="text" id="userIn" placeholder="Username" autocomplete="username" value="Admin" class="w-full bg-gray-800 p-3 rounded-lg border border-gray-700 text-white">
                 <input type="password" id="passIn" placeholder="Password" autocomplete="current-password" class="w-full bg-gray-800 p-3 rounded-lg border border-gray-700 text-white">
                 <p id="loginError" class="hidden text-sm font-bold text-red-400" role="alert"></p>
                 <button type="submit" class="w-full bg-blue-600 hover:bg-blue-700 text-white font-bold py-3 rounded-xl transition">Login</button>
-                <p class="text-center text-xs text-gray-500">Shared-device gate only — this is <span class="text-yellow-400 font-bold">not real security</span>. Anyone with this file can read the login. See CHANGES.md.</p>
+                <p class="text-center text-xs text-gray-500">Shared-device gate only — the password is stored as a hash in this browser, never in the code. It is not real security: anyone with access to this browser can reset it by clearing site data.</p>
+                <button type="button" onclick="showChangeForm()" class="w-full text-center text-xs text-gray-500 hover:text-white">Change password</button>
             </form>
             <div id="setupFields" class="hidden space-y-4">
-                <p class="text-orange-400 text-xs font-bold text-center">New User Detected: Set your permanent credentials.</p>
-                <input type="text" id="newUser" placeholder="New Username" autocomplete="username" class="w-full bg-gray-800 p-3 rounded-lg border border-gray-700 text-white" onkeydown="if(event.key==='Enter') saveNewCredentials()">
-                <input type="password" id="newPass" placeholder="New Password" autocomplete="new-password" class="w-full bg-gray-800 p-3 rounded-lg border border-gray-700 text-white" onkeydown="if(event.key==='Enter') saveNewCredentials()">
-                <button onclick="saveNewCredentials()" class="w-full bg-emerald-600 hover:bg-emerald-700 text-white font-bold py-3 rounded-xl transition">Create Account</button>
-                <p class="text-center text-xs text-gray-500">This replaces the single shared login on this browser only.</p>
+                <p class="text-orange-400 text-xs font-bold text-center">No password set on this browser yet. Username stays Admin — choose a password.</p>
+                <p class="text-center text-sm text-gray-300">Username: <span class="font-bold text-white">Admin</span></p>
+                <input type="password" id="newPass" placeholder="New password" autocomplete="new-password" class="w-full bg-gray-800 p-3 rounded-lg border border-gray-700 text-white" onkeydown="if(event.key==='Enter') saveNewCredentials()">
+                <input type="password" id="newPassConfirm" placeholder="Repeat new password" autocomplete="new-password" class="w-full bg-gray-800 p-3 rounded-lg border border-gray-700 text-white" onkeydown="if(event.key==='Enter') saveNewCredentials()">
+                <p id="setupError" class="hidden text-sm font-bold text-red-400" role="alert"></p>
+                <button onclick="saveNewCredentials()" class="w-full bg-emerald-600 hover:bg-emerald-700 text-white font-bold py-3 rounded-xl transition">Save Password</button>
+                <p class="text-center text-xs text-gray-500">Stored in this browser only, as a hash — never in the code. Set it once per device you use.</p>
+            </div>
+            <div id="changeFields" class="hidden space-y-4">
+                <p class="text-orange-400 text-xs font-bold text-center">Change password for Admin.</p>
+                <input type="password" id="curPass" placeholder="Current password" autocomplete="current-password" class="w-full bg-gray-800 p-3 rounded-lg border border-gray-700 text-white">
+                <input type="password" id="changePass" placeholder="New password" autocomplete="new-password" class="w-full bg-gray-800 p-3 rounded-lg border border-gray-700 text-white">
+                <input type="password" id="changePassConfirm" placeholder="Repeat new password" autocomplete="new-password" class="w-full bg-gray-800 p-3 rounded-lg border border-gray-700 text-white">
+                <p id="changeError" class="hidden text-sm font-bold text-red-400" role="alert"></p>
+                <button onclick="changePassword()" class="w-full bg-emerald-600 hover:bg-emerald-700 text-white font-bold py-3 rounded-xl transition">Change Password</button>
+                <button onclick="showLoginForm()" class="w-full text-sm text-gray-400 hover:text-white">← Back to login</button>
             </div>
         </div>
     </div>
@@ -619,13 +631,45 @@
 
     <script>
         // ── Authentication ────────────────────────────────────────────
-        // NOTE: this login is a shared-device gate only, NOT real security.
-        // The default Admin / 0122 and TempUser / 1234 values are kept so the
-        // existing first-run / setup flow still works, and are labelled as
-        // insecure in the login UI and in CHANGES.md. Obfuscating them would
-        // only pretend to be secure while risking the setup flow, so they
-        // are left readable on purpose. Real auth needs a server (see A1).
+        // Shared-device gate only, NOT real security. No password lives
+        // in this file: only a hash is kept in this browser's
+        // localStorage (key rackTrackerAuth), set once per device on the
+        // setup screen. Username is always Admin. Anyone with access to
+        // this browser can reset it by clearing site data; real auth
+        // needs a server.
         const authKey = 'rackTrackerAuth';
+        const DEFAULT_USER = 'Admin';
+        // Hash a password for storage/comparison. SHA-256 when the page
+        // runs in a secure context (GitHub Pages is https); a small
+        // non-cryptographic fallback only when subtle crypto is
+        // unavailable (e.g. file://). The stored record notes which
+        // algorithm was used so verification always matches.
+        async function hashPassword(pw) {
+            if (window.crypto && crypto.subtle && crypto.subtle.digest) {
+                const buf = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(pw));
+                return { algo: 'sha256', hash: [...new Uint8Array(buf)].map(b => b.toString(16).padStart(2, '0')).join('') };
+            }
+            let h1 = 0xdeadbeef, h2 = 0x41c6ce57;
+            for (let i = 0; i < pw.length; i++) {
+                const ch = pw.charCodeAt(i);
+                h1 = Math.imul(h1 ^ ch, 2654435761);
+                h2 = Math.imul(h2 ^ ch, 1597334677);
+            }
+            h1 = Math.imul(h1 ^ (h1 >>> 16), 2246822507) ^ Math.imul(h2 ^ (h2 >>> 13), 3266489909);
+            h2 = Math.imul(h2 ^ (h2 >>> 16), 2246822507) ^ Math.imul(h1 ^ (h1 >>> 13), 3266489909);
+            return { algo: 'cyrb53', hash: (h2 >>> 0).toString(16) + (h1 >>> 0).toString(16) };
+        }
+        // Stored credential: { user, algo, hash } — or a legacy
+        // { user, pass } plaintext record from the old setup flow, which
+        // is hashed and re-saved (plaintext dropped) on load.
+        let auth = safeParse(authKey, null);
+        async function migrateLegacyAuth() {
+            if (auth && auth.pass && !auth.hash) {
+                const h = await hashPassword(auth.pass);
+                auth = { user: DEFAULT_USER, algo: h.algo, hash: h.hash };
+                localStorage.setItem(authKey, JSON.stringify(auth));
+            }
+        }
         // Q9: safe JSON loads — one corrupt key must not brick the whole app.
         let corruptKeys = [];
         function safeParse(key, fallback) {
@@ -659,9 +703,6 @@
             { min: 83, max: 100, stage: 'RLT',    note: '83–100%' },
             { min: 100, max: 101, stage: 'PASS',  note: '100%' }
         ];
-        let auth = safeParse(authKey, { user: 'Admin', pass: '0122' });
-        const tempAuth = { user: 'TempUser', pass: '1234' };
-
         let currentSort = { key: 'serial', dir: 'asc' };
         // Watch List sort state — defaults to highest % first.
         let watchSort = { key: 'testPercent', dir: 'desc' };
@@ -677,7 +718,7 @@
         let floorMapExtractedRacks = [];
         let floorMapDraftAssignments = {};
 
-        window.onload = function () {
+        window.onload = async function () {
             const dInput = document.getElementById('dateFilter');
             dInput.value = localDateString(); // local date, not UTC (was toISOString)
             dInput.addEventListener('change', () => { carryOverInOfficeTechs(dInput.value); loadExtraNotes(); loadAndDisplayReport(); renderTechs(); });
@@ -701,7 +742,14 @@
                 if (e.key === 'Escape') closeAllModals();
             });
 
-            if (localStorage.getItem('rememberMe') === 'true') {
+            // Auth gate: hash any legacy plaintext password first. If no
+            // password is set on this browser yet, force the setup screen
+            // (even for a remembered session); otherwise a remembered
+            // session skips the login as before.
+            await migrateLegacyAuth();
+            if (!auth || !auth.hash) {
+                showSetupForm();
+            } else if (localStorage.getItem('rememberMe') === 'true') {
                 enterApp();
             }
         };
@@ -710,31 +758,89 @@
             return document.getElementById('dateFilter');
         }
 
-        function handleLogin() {
-            const u = document.getElementById('userIn').value;
+        // Login-screen panels: only one of login / setup / change shows.
+        function showLoginForm() {
+            document.getElementById('loginFields').classList.remove('hidden');
+            document.getElementById('setupFields').classList.add('hidden');
+            document.getElementById('changeFields').classList.add('hidden');
+        }
+        function showSetupForm() {
+            document.getElementById('loginFields').classList.add('hidden');
+            document.getElementById('setupFields').classList.remove('hidden');
+            document.getElementById('changeFields').classList.add('hidden');
+        }
+        function showChangeForm() {
+            document.getElementById('loginFields').classList.add('hidden');
+            document.getElementById('setupFields').classList.add('hidden');
+            document.getElementById('changeFields').classList.remove('hidden');
+        }
+
+        async function handleLogin() {
+            const u = document.getElementById('userIn').value.trim();
             const p = document.getElementById('passIn').value;
             const err = document.getElementById('loginError');
-            if (u === auth.user && p === auth.pass) {
+            const showErr = (m) => { err.textContent = m; err.classList.remove('hidden'); };
+            if (!auth || !auth.hash) {
+                showErr('No password is set on this browser yet — create one below.');
+                showSetupForm();
+                return;
+            }
+            if (u !== auth.user) { showErr('Invalid credentials. Try again.'); return; }
+            const h = await hashPassword(p);
+            if (h.algo === auth.algo && h.hash === auth.hash) {
+                err.classList.add('hidden');
                 localStorage.setItem('rememberMe', 'true');
                 enterApp();
-            } else if (u === tempAuth.user && p === tempAuth.pass) {
-                document.getElementById('loginFields').classList.add('hidden');
-                document.getElementById('setupFields').classList.remove('hidden');
             } else {
-                err.textContent = 'Invalid credentials. Try again.';
-                err.classList.remove('hidden');
+                showErr('Invalid credentials. Try again.');
             }
         }
 
-        function saveNewCredentials() {
-            const u = document.getElementById('newUser').value.trim();
-            const p = document.getElementById('newPass').value.trim();
-            if (!u || !p) { showToast('Please provide both a username and password.', 'error'); return; }
-            auth = { user: u, pass: p };
+        // First-run setup: username stays Admin; only the password is
+        // chosen, and only its hash is stored.
+        async function saveNewCredentials() {
+            const p1 = document.getElementById('newPass').value;
+            const p2 = document.getElementById('newPassConfirm').value;
+            const err = document.getElementById('setupError');
+            const showErr = (m) => { err.textContent = m; err.classList.remove('hidden'); };
+            if (!p1) { showErr('Enter a password.'); return; }
+            if (p1.length < 4) { showErr('Use at least 4 characters.'); return; }
+            if (p1 !== p2) { showErr('Passwords do not match.'); return; }
+            const h = await hashPassword(p1);
+            auth = { user: DEFAULT_USER, algo: h.algo, hash: h.hash };
             localStorage.setItem(authKey, JSON.stringify(auth));
             localStorage.setItem('rememberMe', 'true');
-            showToast('Credentials saved — logged in.');
+            err.classList.add('hidden');
+            document.getElementById('newPass').value = '';
+            document.getElementById('newPassConfirm').value = '';
             enterApp();
+            showToast('Password saved — logged in.');
+        }
+
+        async function changePassword() {
+            const cur = document.getElementById('curPass').value;
+            const p1 = document.getElementById('changePass').value;
+            const p2 = document.getElementById('changePassConfirm').value;
+            const err = document.getElementById('changeError');
+            const showErr = (m) => { err.textContent = m; err.classList.remove('hidden'); };
+            if (!auth || !auth.hash) { showErr('No password is set yet — use the setup screen.'); return; }
+            const hCur = await hashPassword(cur);
+            if (hCur.algo !== auth.algo || hCur.hash !== auth.hash) { showErr('Current password is wrong.'); return; }
+            if (!p1) { showErr('Enter a new password.'); return; }
+            if (p1.length < 4) { showErr('Use at least 4 characters.'); return; }
+            if (p1 !== p2) { showErr('New passwords do not match.'); return; }
+            const h = await hashPassword(p1);
+            auth = { user: DEFAULT_USER, algo: h.algo, hash: h.hash };
+            localStorage.setItem(authKey, JSON.stringify(auth));
+            localStorage.removeItem('rememberMe');
+            document.getElementById('curPass').value = '';
+            document.getElementById('changePass').value = '';
+            document.getElementById('changePassConfirm').value = '';
+            err.classList.add('hidden');
+            showLoginForm();
+            const loginErr = document.getElementById('loginError');
+            loginErr.textContent = 'Password changed — log in with the new password.';
+            loginErr.classList.remove('hidden');
         }
 
         function enterApp() {
