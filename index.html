@@ -980,6 +980,24 @@
             ).length;
         }
 
+        // Locations of a tech's currently assigned racks: unique locations
+        // on the selected date, natural-sorted, with a ×n suffix when a
+        // tech has more than one rack at the same location. A rack with
+        // no location shows as —.
+        function assignedRackLocations(name) {
+            const date = getDateInput().value;
+            const key = String(name || '').trim().toUpperCase();
+            const counts = {};
+            (allRacks[date] || []).forEach(r => {
+                if (!r.active) return;
+                if ((String(r.checkedBy || '').trim().toUpperCase() || 'UNASSIGNED') !== key) return;
+                const loc = String(r.location || '').trim() || '—';
+                counts[loc] = (counts[loc] || 0) + 1;
+            });
+            return Object.keys(counts).sort(naturalCompare)
+                .map(loc => counts[loc] > 1 ? `${loc} ×${counts[loc]}` : loc);
+        }
+
         function renderTechs() {
             const list = document.getElementById('techsList');
             const date = getDateInput().value;
@@ -992,8 +1010,13 @@
             }
             const entries = ['UNASSIGNED', ...techs];
             list.innerHTML = entries.length
-                ? entries.map((name, index) => {
+                ? `<li class="flex items-center justify-between px-6 pt-4 pb-2 text-xs font-bold uppercase tracking-wide text-gray-500">
+                    <span>Tech</span>
+                    <span class="flex-1 px-4">Locations</span>
+                    <span class="flex items-center gap-3"><span class="w-16 text-right">Racks</span><span class="w-[68px]"></span></span>
+                </li>` + entries.map((name, index) => {
                     const count = assignedRackCount(name);
+                    const locs = assignedRackLocations(name);
                     return `<li class="flex items-center justify-between px-6 py-4">
                     <span class="flex items-center gap-3">
                         ${index === 0
@@ -1001,10 +1024,11 @@
                             : `<input type="checkbox" aria-label="Mark ${escapeHtml(name)} in office today" ${office.includes(name) ? 'checked' : ''} onchange="setTechInOffice(${index - 1}, this.checked)" class="accent-green-500 w-4 h-4 cursor-pointer">`}
                         <span class="${index === 0 ? 'text-gray-400' : 'text-white'}">${escapeHtml(name)}</span>
                     </span>
+                    <span class="flex-1 px-4 text-sm ${locs.length ? 'text-gray-300' : 'text-gray-600'} break-words">${escapeHtml(locs.length ? locs.join(', ') : '—')}</span>
                     <span class="flex items-center gap-3">
-                        <span class="text-sm font-bold ${count ? 'text-blue-300' : 'text-gray-600'}" title="Active racks assigned for ${date}">${count} rack${count === 1 ? '' : 's'}</span>
+                        <span class="w-16 text-right text-sm font-bold ${count ? 'text-blue-300' : 'text-gray-600'}" title="Active racks assigned for ${date}">${count} rack${count === 1 ? '' : 's'}</span>
                         ${index === 0
-                            ? '<span class="text-xs text-gray-500">Default</span>'
+                            ? '<span class="text-xs text-gray-500 w-[68px] text-right">Default</span>'
                             : `<button type="button" onclick="deleteTech(${index - 1})" aria-label="Delete ${escapeHtml(name)}"
                                 class="rounded-lg px-3 py-1 text-sm font-bold text-red-400 hover:bg-red-900/30 hover:text-red-300">Delete</button>`}
                     </span>
@@ -2521,9 +2545,10 @@ ${stationLines}`;
                 }
                 localStorage.setItem('rackTrackerDB', JSON.stringify(allRacks));
                 updateShiftNotes();
-                // Reassigning a rack changes that tech's count on the Techs
-                // tab, so refresh the list right away.
-                if (field === 'checkedBy') renderTechs();
+                // Reassigning a rack, or editing its location, changes the
+                // Techs tab (counts and locations), so refresh the list
+                // right away.
+                if (field === 'checkedBy' || field === 'location') renderTechs();
                 if (stageChanged) {
                     showToast(`Test stage updated to ${rack.test}.`);
                     loadAndDisplayReport();
