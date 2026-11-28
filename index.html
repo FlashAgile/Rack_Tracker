@@ -1704,12 +1704,25 @@ ${stationLines}`;
         function openPassModal() {
             const act = (allRacks[getDateInput().value] || []).filter(r => r.active);
             const selector = document.getElementById('passRackSelector');
+            // 100% racks first: sort so racks at exactly 100% test % sit at
+            // the top of the list (their order among themselves is kept),
+            // then the rest in their usual order. The % is shown in the
+            // label so it's clear why a rack is at the top.
+            const is100 = r => {
+                const m = String(r.testPercent || '').trim().match(/^(\d+(?:\.\d+)?)\s*%?$/);
+                return !!m && Number(m[1]) === 100;
+            };
+            const pctLabel = r => {
+                const p = String(r.testPercent || '').trim();
+                return p ? ` — ${p.endsWith('%') ? p : p + '%'}` : '';
+            };
+            const sorted = [...act].sort((a, b) => (is100(b) ? 1 : 0) - (is100(a) ? 1 : 0));
             // Q7: list by SERIAL (location is secondary text), so two racks
             // in one location are no longer indistinguishable.
             selector.innerHTML = act.length === 0
                 ? '<option value="">No active racks</option>'
                 : '<option value="">-- Select Rack --</option>' +
-                    act.map(r => `<option value="${r.id}">${escapeHtml(r.serial)}${r.location ? ' — ' + escapeHtml(r.location) : ''}</option>`).join('');
+                    sorted.map(r => `<option value="${r.id}">${escapeHtml(r.serial)}${r.location ? ' — ' + escapeHtml(r.location) : ''}${pctLabel(r)}</option>`).join('');
             document.getElementById('passRackSerial').value = '';
             document.getElementById('passConfirmBtn').disabled = act.length === 0;
             toggleModal('passModal');
