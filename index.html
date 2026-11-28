@@ -142,9 +142,12 @@
             <div class="rounded-2xl overflow-hidden shadow-xl border border-yellow-900/30">
                 <div class="bg-yellow-900/20 px-6 py-4 border-b border-gray-800 flex justify-between items-center">
                     <h3 class="text-lg font-bold text-yellow-400">Ready for Check-In</h3>
-                    <span id="checkinCount" class="text-xs font-mono bg-yellow-900/50 px-2 py-1 rounded border border-yellow-700 text-yellow-300">0 Units</span>
+                    <span class="flex items-center gap-2">
+                        <span id="checkinCount" class="text-xs font-mono bg-yellow-900/50 px-2 py-1 rounded border border-yellow-700 text-yellow-300">0 Units</span>
+                        <button type="button" id="checkin-toggle" onclick="toggleSection('checkin')" aria-label="Collapse Ready for Check-In" aria-expanded="true" class="text-gray-400 hover:text-white text-xl leading-none px-1 select-none">▾</button>
+                    </span>
                 </div>
-                <div class="bg-gray-900 overflow-x-auto table-scroll">
+                <div id="checkin-body" class="bg-gray-900 overflow-x-auto table-scroll">
                     <table class="w-full text-left text-sm">
                         <thead class="bg-gray-800 text-[11px] text-gray-400 uppercase tracking-widest">
                             <tr>
@@ -196,8 +199,10 @@
                     <div class="flex items-center gap-2">
                         <span id="staleCount" class="hidden text-xs font-mono bg-amber-900/50 px-2 py-1 rounded border border-amber-700 text-amber-300">0 stale</span>
                         <span id="activeCount" class="text-xs font-mono bg-emerald-900/50 px-2 py-1 rounded border border-emerald-700 text-emerald-300">0 Units</span>
+                        <button type="button" id="active-toggle" onclick="toggleSection('active')" aria-label="Collapse Active Racks" aria-expanded="true" class="text-gray-400 hover:text-white text-xl leading-none px-1 select-none">▾</button>
                     </div>
                 </div>
+            <div id="active-body">
                 <div class="bg-gray-900 px-4 py-3 border-b border-gray-800 flex flex-col gap-2 md:flex-row md:items-center">
                     <input type="search" id="activeSearch" placeholder="Search serial, location, or tech…" aria-label="Search active racks" oninput="loadAndDisplayReport()" class="flex-1 bg-gray-800 p-3 rounded-lg border border-gray-700 text-white min-h-[48px]">
                     <select id="activeStationFilter" aria-label="Filter by test station" onchange="loadAndDisplayReport()" class="bg-gray-800 border border-gray-700 rounded-lg p-3 text-white min-h-[48px]">
@@ -232,12 +237,17 @@
                     </table>
                 </div>
             </div>
+            </div>
 
             <div class="rounded-2xl overflow-hidden shadow-xl border border-amber-900/30">
                 <div class="bg-amber-900/20 px-6 py-4 border-b border-gray-800 flex justify-between items-center">
                     <h3 class="text-lg font-bold text-amber-400">Watch List</h3>
-                    <span id="watchCount" class="text-xs font-mono bg-amber-900/50 px-2 py-1 rounded border border-amber-700 text-amber-300">0 to watch</span>
+                    <span class="flex items-center gap-2">
+                        <span id="watchCount" class="text-xs font-mono bg-amber-900/50 px-2 py-1 rounded border border-amber-700 text-amber-300">0 to watch</span>
+                        <button type="button" id="watch-toggle" onclick="toggleSection('watch')" aria-label="Collapse Watch List" aria-expanded="true" class="text-gray-400 hover:text-white text-xl leading-none px-1 select-none">▾</button>
+                    </span>
                 </div>
+            <div id="watch-body">
                 <p class="bg-gray-900 px-6 py-2 text-xs text-gray-400 border-b border-gray-800">Racks at 77% or higher, except ones assigned to TE or AWS — nearly done and worth watching. TE racks are hands-off until the test engineers advise, and AWS racks are under review by the customer. Passing or checking out a rack removes it from here automatically.</p>
                 <div class="bg-gray-900 overflow-x-auto">
                     <table class="w-full text-left text-sm">
@@ -254,14 +264,18 @@
                     </table>
                 </div>
             </div>
+            </div>
             <p id="floorMapImportStatus" class="hidden text-sm text-green-300" role="status"></p>
 
             <div class="rounded-2xl overflow-hidden shadow-xl border border-orange-900/30">
                 <div class="bg-orange-900/20 px-6 py-4 border-b border-gray-800 flex justify-between items-center">
                     <h3 class="text-lg font-bold text-orange-400">Racks Checked Out for Repair</h3>
-                    <span id="checkedOutCount" class="text-xs font-mono bg-orange-900/50 px-2 py-1 rounded border border-orange-700 text-orange-300">0 Units</span>
+                    <span class="flex items-center gap-2">
+                        <span id="checkedOutCount" class="text-xs font-mono bg-orange-900/50 px-2 py-1 rounded border border-orange-700 text-orange-300">0 Units</span>
+                        <button type="button" id="checkedout-toggle" onclick="toggleSection('checkedout')" aria-label="Collapse Racks Checked Out for Repair" aria-expanded="true" class="text-gray-400 hover:text-white text-xl leading-none px-1 select-none">▾</button>
+                    </span>
                 </div>
-                <div class="bg-gray-900 overflow-x-auto">
+                <div id="checkedout-body" class="bg-gray-900 overflow-x-auto">
                     <table class="w-full text-left text-sm">
                         <thead class="bg-gray-800 text-[11px] text-gray-400 uppercase tracking-widest">
                             <tr>
@@ -280,9 +294,12 @@
             <div class="rounded-2xl overflow-hidden shadow-xl border border-blue-900/30">
                 <div class="bg-blue-900/20 px-6 py-4 border-b border-gray-800 flex justify-between items-center">
                     <h3 class="text-lg font-bold text-blue-400">Passed Racks</h3>
-                    <span id="passedCount" class="text-xs font-mono bg-blue-900/50 px-2 py-1 rounded border border-blue-700 text-blue-300">0 Units</span>
+                    <span class="flex items-center gap-2">
+                        <span id="passedCount" class="text-xs font-mono bg-blue-900/50 px-2 py-1 rounded border border-blue-700 text-blue-300">0 Units</span>
+                        <button type="button" id="passed-toggle" onclick="toggleSection('passed')" aria-label="Collapse Passed Racks" aria-expanded="true" class="text-gray-400 hover:text-white text-xl leading-none px-1 select-none">▾</button>
+                    </span>
                 </div>
-                <div class="bg-gray-900 overflow-x-auto">
+                <div id="passed-body" class="bg-gray-900 overflow-x-auto">
                     <table class="w-full text-left text-sm">
                         <thead class="bg-gray-800 text-[11px] text-gray-400 uppercase tracking-widest">
                             <tr>
@@ -326,8 +343,12 @@
             <div class="bg-gray-900 rounded-2xl border border-gray-800 shadow-xl overflow-hidden">
                 <div class="px-6 py-4 border-b border-gray-800 flex justify-between items-center">
                     <h3 class="font-bold text-gray-200">ZORA01 Racks</h3>
-                    <span id="floorMapResultCount" class="text-xs font-mono text-gray-400">0 racks</span>
+                    <span class="flex items-center gap-2">
+                        <span id="floorMapResultCount" class="text-xs font-mono text-gray-400">0 racks</span>
+                        <button type="button" id="floormap-toggle" onclick="toggleSection('floormap')" aria-label="Collapse ZORA01 Racks" aria-expanded="true" class="text-gray-400 hover:text-white text-xl leading-none px-1 select-none">▾</button>
+                    </span>
                 </div>
+            <div id="floormap-body">
                 <div class="overflow-x-auto">
                     <table class="w-full text-left text-sm">
                         <thead class="bg-gray-800 text-[11px] text-gray-400 uppercase tracking-widest">
@@ -378,12 +399,17 @@
                     </div>
                 </div>
             </div>
+            </div>
             <div class="bg-gray-900 p-6 rounded-2xl border border-gray-800 shadow-xl space-y-4">
-                <h2 class="text-xl font-bold text-green-300">Update Test % from Pasted Text</h2>
+                <div class="flex items-center justify-between gap-3">
+                    <h2 class="text-xl font-bold text-green-300">Update Test % from Pasted Text</h2>
+                    <button type="button" id="testupdate-toggle" onclick="toggleSection('testupdate')" aria-label="Collapse Test % preview" aria-expanded="true" class="text-gray-400 hover:text-white text-xl leading-none px-1 select-none">▾</button>
+                </div>
                 <p class="text-sm text-gray-300">Paste the exact same copied text you use for the Floor Map import — one rack per line, with the rack serial and its test %. A header row with Serial and Test % works too. Matching racks on the selected date get their Test % updated and their Test station follows the % automatically. Nothing changes until you hit Apply.</p>
                 <textarea id="testUpdateInput" rows="8" oninput="renderTestUpdateResults()"
                     placeholder="Paste the copied text here...&#10;e.g.&#9;MGX1234&#9;78%&#10;MGX5678&#9;100%"
                     class="w-full bg-gray-950 p-4 rounded-lg border border-gray-700 text-white text-sm font-mono focus:outline-none focus:border-green-500 transition"></textarea>
+            <div id="testupdate-body">
                 <div class="overflow-x-auto">
                     <table class="w-full text-left text-sm">
                         <thead class="bg-gray-800 text-[11px] text-gray-400 uppercase tracking-widest">
@@ -408,6 +434,7 @@
                     </button>
                 </div>
             </div>
+            </div>
         </section>
 
         <section id="techsTab" class="hidden max-w-[1600px] mx-auto space-y-6" role="tabpanel" aria-labelledby="techsTabButton">
@@ -423,10 +450,13 @@
             </div>
             <div class="bg-gray-900 rounded-2xl border border-gray-800 shadow-xl overflow-hidden">
                 <div class="px-6 py-4 border-b border-gray-800 space-y-1">
-                    <h3 class="font-bold text-gray-200">Available Techs</h3>
+                    <div class="flex items-center justify-between gap-3">
+                        <h3 class="font-bold text-gray-200">Available Techs</h3>
+                        <button type="button" id="techs-toggle" onclick="toggleSection('techs')" aria-label="Collapse Available Techs" aria-expanded="true" class="text-gray-400 hover:text-white text-xl leading-none px-1 select-none">▾</button>
+                    </div>
                     <p id="techsInOfficeLine" class="text-sm text-gray-400">Tick the techs in office today — auto-assign uses them. If you don't tick anyone, yesterday's crew carries over automatically.</p>
                 </div>
-                <ul id="techsList" class="divide-y divide-gray-800"></ul>
+                <div id="techs-body"><ul id="techsList" class="divide-y divide-gray-800"></ul></div>
             </div>
         </section>
     </div>
@@ -752,6 +782,7 @@
             } else if (localStorage.getItem('rememberMe') === 'true') {
                 enterApp();
             }
+            applyAllSectionStates();
         };
 
         function getDateInput() {
@@ -2753,6 +2784,34 @@ ${stationLines}`;
             syncAndRefresh();
             showToast(`Scanned rack ${serial} added to Active.`);
             input.focus();
+        }
+
+        // ── Collapsible table cards ────────────────────────────────
+        // Every table card (all tabs) collapses from the chevron in its
+        // header. Which ones are collapsed is saved in this browser so
+        // it sticks across reloads. The Check-In card hides only its
+        // table — the add-multiple form below it stays visible; the
+        // Test % card hides only its preview + Apply bar, so the paste
+        // box stays usable while collapsed.
+        const COLLAPSED_SECTIONS_KEY = 'rackTrackerCollapsedSections';
+        let collapsedSections = safeParse(COLLAPSED_SECTIONS_KEY, {});
+        const COLLAPSIBLE_SECTIONS = ['checkin', 'active', 'watch', 'checkedout', 'passed', 'floormap', 'testupdate', 'techs'];
+        function toggleSection(sectionId) {
+            collapsedSections[sectionId] = !collapsedSections[sectionId];
+            localStorage.setItem(COLLAPSED_SECTIONS_KEY, JSON.stringify(collapsedSections));
+            applySectionState(sectionId);
+        }
+        function applySectionState(sectionId) {
+            const body = document.getElementById(sectionId + '-body');
+            const btn = document.getElementById(sectionId + '-toggle');
+            if (!body || !btn) return;
+            const collapsed = !!collapsedSections[sectionId];
+            body.classList.toggle('hidden', collapsed);
+            btn.textContent = collapsed ? '▸' : '▾';
+            btn.setAttribute('aria-expanded', String(!collapsed));
+        }
+        function applyAllSectionStates() {
+            COLLAPSIBLE_SECTIONS.forEach(applySectionState);
         }
 
         // ── Sync & Refresh ───────────────────────────────────────────
