@@ -104,21 +104,15 @@
                 <div class="space-y-2">
                     <label class="text-sm font-medium text-gray-400">Actions</label>
                     <div class="grid grid-cols-2 gap-2">
-                        <button type="button" onclick="handleActionMenu('add')" class="action-btn rounded-xl bg-blue-600 px-4 py-3 font-bold text-white hover:bg-blue-500">+ Add Rack</button>
-                        <button type="button" onclick="handleActionMenu('checkin')" class="action-btn rounded-xl bg-yellow-600 px-4 py-3 font-bold text-white hover:bg-yellow-500">Check-In</button>
-                        <button type="button" onclick="handleActionMenu('pass')" class="action-btn rounded-xl bg-blue-500 px-4 py-3 font-bold text-white hover:bg-blue-400">Pass Rack</button>
-                        <button type="button" onclick="handleActionMenu('checkout')" class="action-btn rounded-xl bg-orange-600 px-4 py-3 font-bold text-white hover:bg-orange-500">Check Out</button>
+                        <button type="button" id="passAll100StandaloneBtn" onclick="confirmPassAll100()" class="action-btn rounded-xl bg-emerald-600 px-4 py-3 font-bold text-white hover:bg-emerald-500 disabled:cursor-not-allowed disabled:opacity-40">Pass All 100%</button>
+                        <button type="button" onclick="handleActionMenu('export')" class="action-btn rounded-xl bg-gray-700 px-4 py-3 font-bold text-white hover:bg-gray-600">Export Teams Report</button>
+                        <button type="button" onclick="exportFullBackup()" class="action-btn rounded-xl bg-gray-700 px-4 py-3 font-bold text-white hover:bg-gray-600">Backup (JSON)</button>
+                        <button type="button" onclick="handleActionMenu('paste')" class="action-btn rounded-xl bg-gray-700 px-4 py-3 font-bold text-green-300 hover:bg-gray-600">Paste Import</button>
                     </div>
                     <details class="more-menu rounded-lg border border-gray-700 bg-gray-800/60 px-3 py-2">
-                        <summary class="text-sm font-bold text-purple-300">More actions…</summary>
+                        <summary class="text-sm font-bold text-gray-300">Restore from backup…</summary>
                         <div class="grid grid-cols-2 gap-2 pt-3">
-                            <button type="button" onclick="handleActionMenu('export')" class="rounded-lg bg-gray-700 px-3 py-2 text-sm font-bold text-white hover:bg-gray-600">Export Teams Report</button>
-                            <button type="button" onclick="copyTeamsReport()" class="rounded-lg bg-gray-700 px-3 py-2 text-sm font-bold text-white hover:bg-gray-600">Copy Report</button>
-                            <button type="button" onclick="downloadTeamsReport()" class="rounded-lg bg-gray-700 px-3 py-2 text-sm font-bold text-white hover:bg-gray-600">Download Report</button>
-                            <button type="button" onclick="exportFullBackup()" class="rounded-lg bg-gray-700 px-3 py-2 text-sm font-bold text-white hover:bg-gray-600">Backup (JSON)</button>
-                            <button type="button" onclick="handleActionMenu('paste')" class="rounded-lg bg-gray-700 px-3 py-2 text-sm font-bold text-green-300 hover:bg-gray-600">Paste Import</button>
                             <button type="button" onclick="handleActionMenu('import')" class="rounded-lg bg-gray-700 px-3 py-2 text-sm font-bold text-white hover:bg-gray-600">Import File</button>
-                            <button type="button" onclick="handleActionMenu('delete')" class="rounded-lg bg-gray-700 px-3 py-2 text-sm font-bold text-red-300 hover:bg-gray-600">Delete Rack</button>
                         </div>
                     </details>
                     <input type="file" id="importFile" class="hidden" onchange="importDatabase(event)" accept=".json,application/json">
@@ -563,6 +557,19 @@
                 <button id="passConfirmBtn" onclick="confirmPassRack()" class="w-full bg-blue-600 py-3 rounded-xl font-bold text-white disabled:opacity-40 disabled:cursor-not-allowed">Confirm Pass</button>
                 <button id="passAll100Btn" type="button" onclick="confirmPassAll100()" class="w-full bg-green-700 hover:bg-green-600 py-3 rounded-xl font-bold text-white disabled:opacity-40 disabled:cursor-not-allowed">Pass All 100%</button>
             </div>
+        </div>
+    </div>
+
+    <div id="rackMenuModal" class="fixed inset-0 bg-black/80 flex items-center justify-center p-4 z-50 opacity-0 pointer-events-none transition-opacity">
+        <div class="bg-gray-900 w-full max-w-xs p-6 rounded-2xl border border-blue-900/50 shadow-2xl space-y-4 relative">
+            <button onclick="toggleModal('rackMenuModal')" class="absolute top-4 right-4 text-gray-500 hover:text-white">✕</button>
+            <h3 id="rackMenuTitle" class="text-xl font-bold text-blue-400 pr-6">Rack</h3>
+            <div class="space-y-2">
+                <button type="button" onclick="passRackFromMenu()" class="w-full bg-blue-600 py-3 rounded-xl font-bold text-white hover:bg-blue-500">Pass Rack</button>
+                <button type="button" onclick="checkoutRackFromMenu()" class="w-full bg-orange-600 py-3 rounded-xl font-bold text-white hover:bg-orange-500">Check Out for Repair</button>
+                <button type="button" onclick="deleteRackFromMenu()" class="w-full bg-red-700 py-3 rounded-xl font-bold text-white hover:bg-red-600">Delete Rack</button>
+            </div>
+            <p class="text-xs text-gray-500 text-center">Tip: tap a rack's serial twice quickly to edit it.</p>
         </div>
     </div>
 
@@ -1440,7 +1447,7 @@
         }
 
         function closeAllModals() {
-            ['checkinModal', 'rackModal', 'checkoutModal', 'deleteModal', 'passModal', 'pasteModal']
+            ['checkinModal', 'rackModal', 'checkoutModal', 'deleteModal', 'passModal', 'pasteModal', 'rackMenuModal']
                 .forEach(id => {
                     const m = document.getElementById(id);
                     if (m) { m.classList.add('opacity-0'); m.classList.add('pointer-events-none'); }
@@ -1938,7 +1945,7 @@ ${stationLines}`;
                     aTbody.innerHTML += `<tr${rowClass}>
                         <td class="px-6 py-4 text-gray-500 font-mono text-[10px]">${date}</td>
                         <td class="px-6 py-4 font-bold text-blue-400">
-                            <div contenteditable="true" onblur="updateField('${date}', '${r.id}', 'serial', this.innerText.trim())">${escapeHtml(r.serial)}</div>
+                            <button type="button" onclick="onSerialClick(event, '${date}', '${r.id}')" class="font-bold text-blue-400 hover:underline text-left" title="Pass, check out, or delete this rack — tap twice quickly to edit the serial">${escapeHtml(r.serial)}</button>
                         </td>
                         <td class="px-6 py-4">${testSelect}</td>
                         <td class="px-6 py-4"><div contenteditable="true" onblur="updateField('${date}', '${r.id}', 'testPercent', this.innerText.trim())">${escapeHtml(r.testPercent || '')}</div>${staleBadge}</td>
@@ -2030,13 +2037,14 @@ ${stationLines}`;
             wTbody.innerHTML = watchList.length === 0
                 ? '<tr><td colspan="5" class="px-6 py-4 text-gray-500">No racks at 77% or higher outside TE and AWS — all caught up.</td></tr>'
                 : watchList.map(({ rack }) => `<tr>
-                    <td class="px-6 py-4 font-bold text-blue-400">${escapeHtml(rack.serial)}</td>
+                    <td class="px-6 py-4"><button type="button" onclick="onSerialClick(event, '${date}', '${rack.id}')" class="font-bold text-blue-400 hover:underline text-left" title="Pass, check out, or delete this rack — tap twice quickly to edit the serial">${escapeHtml(rack.serial)}</button></td>
                     <td class="px-6 py-4 text-blue-300 font-bold">${escapeHtml(rack.test || '--')}</td>
                     <td class="px-6 py-4 font-bold text-amber-300">${escapeHtml(rack.testPercent || '')}</td>
                     <td class="px-6 py-4">${escapeHtml(rack.location || '--')}</td>
                     <td class="px-6 py-4 text-gray-500">${escapeHtml(rack.checkedBy || 'UNASSIGNED')}</td>
                 </tr>`).join('');
             document.getElementById('watchCount').innerText = `${watchList.length} to watch`;
+            updatePassAllButton();
 
             renderCheckinTable();
             updateShiftNotes();
@@ -2123,7 +2131,10 @@ ${stationLines}`;
         let lastPassAllBatch = null; // { date, items: [{ id, test, actionTaken }] }
         function confirmPassAll100() {
             const date = getDateInput().value;
-            const action = document.getElementById('passNotes').value;
+            // Notes are optional and only exist when the Pass modal is
+            // open; the standalone Actions button passes without them.
+            const notesEl = document.getElementById('passNotes');
+            const action = notesEl ? notesEl.value : '';
             const targets = (allRacks[date] || []).filter(r => r.active && is100Percent(r.testPercent));
             if (!targets.length) return;
             lastPassAllBatch = {
@@ -2132,8 +2143,9 @@ ${stationLines}`;
             };
             targets.forEach(r => Object.assign(r, { active: false, passed: true, test: 'PASS', ...(action ? { actionTaken: action } : {}) }));
             syncAndRefresh();
-            toggleModal('passModal');
-            document.getElementById('passNotes').value = '';
+            const passModal = document.getElementById('passModal');
+            if (passModal && !passModal.classList.contains('opacity-0')) toggleModal('passModal');
+            if (notesEl) notesEl.value = '';
             showToast(`Passed ${targets.length} rack${targets.length === 1 ? '' : 's'} at 100%.`, 'ok', 'Undo', undoPassAll100);
         }
 
@@ -2150,6 +2162,101 @@ ${stationLines}`;
             lastPassAllBatch = null;
             syncAndRefresh();
             showToast(`Undid Pass All — ${restored} rack${restored === 1 ? '' : 's'} back to Active.`, 'ok');
+        }
+
+        // ── Rack menu (tap a serial) ──────────────────────────────
+        // One tap on a rack's serial opens a small menu for that rack:
+        // Pass, Check Out for Repair, or Delete. A second quick tap on
+        // the serial instead edits it inline.
+        let rackMenuRack = null; // { date, id }
+        let serialClickTimer = null;
+        function onSerialClick(event, date, id) {
+            event.preventDefault();
+            if (serialClickTimer) {
+                clearTimeout(serialClickTimer);
+                serialClickTimer = null;
+                editSerialInline(event.currentTarget, date, id);
+                return;
+            }
+            serialClickTimer = setTimeout(() => {
+                serialClickTimer = null;
+                openRackMenu(date, id);
+            }, 250);
+        }
+        function openRackMenu(date, id) {
+            const rack = (allRacks[date] || []).find(r => String(r.id) === String(id));
+            if (!rack || !rack.active) return;
+            rackMenuRack = { date, id: String(id) };
+            document.getElementById('rackMenuTitle').textContent = rack.serial;
+            toggleModal('rackMenuModal');
+        }
+        function editSerialInline(btn, date, id) {
+            const rack = (allRacks[date] || []).find(r => String(r.id) === String(id));
+            if (!rack) return;
+            const input = document.createElement('input');
+            input.type = 'text';
+            input.value = rack.serial;
+            input.className = 'bg-gray-800 text-blue-300 font-bold px-2 py-1 rounded border border-blue-500 w-36';
+            btn.replaceWith(input);
+            input.focus();
+            input.select();
+            let done = false;
+            const finish = (save) => {
+                if (done) return; done = true;
+                if (save && input.value.trim() && input.value.trim() !== rack.serial) {
+                    updateField(date, id, 'serial', input.value.trim());
+                }
+                loadAndDisplayReport();
+            };
+            input.addEventListener('keydown', e => {
+                if (e.key === 'Enter') finish(true);
+                if (e.key === 'Escape') finish(false);
+            });
+            input.addEventListener('blur', () => finish(true));
+        }
+        let lastSinglePass = null; // { date, id, test, actionTaken }
+        function passRackFromMenu() {
+            if (!rackMenuRack) return;
+            const { date, id } = rackMenuRack;
+            const rack = (allRacks[date] || []).find(r => String(r.id) === id);
+            if (!rack || !rack.active) return;
+            lastSinglePass = { date, id, test: rack.test, actionTaken: rack.actionTaken };
+            Object.assign(rack, { active: false, passed: true, test: 'PASS' });
+            syncAndRefresh();
+            toggleModal('rackMenuModal');
+            showToast(`Passed ${rack.serial}.`, 'ok', 'Undo', undoSinglePass);
+        }
+        function undoSinglePass() {
+            if (!lastSinglePass) return;
+            const { date, id, test, actionTaken } = lastSinglePass;
+            const rack = (allRacks[date] || []).find(r => String(r.id) === id);
+            if (rack && rack.passed) Object.assign(rack, { active: true, passed: false, test, actionTaken });
+            lastSinglePass = null;
+            syncAndRefresh();
+            showToast('Pass undone — rack back to Active.', 'ok');
+        }
+        function checkoutRackFromMenu() {
+            if (!rackMenuRack) return;
+            const { id } = rackMenuRack;
+            toggleModal('rackMenuModal');
+            openCheckoutModal();
+            const cb = document.querySelector(`#checkoutRackList input[type="checkbox"][value="${id}"]`);
+            if (cb) { cb.checked = true; updateCheckoutCount(); }
+        }
+        function deleteRackFromMenu() {
+            if (!rackMenuRack) return;
+            const { id } = rackMenuRack;
+            toggleModal('rackMenuModal');
+            openDeleteModal();
+            document.getElementById('deleteRackSelector').value = id;
+        }
+        // Standalone Pass All 100% button (Actions section): label + count.
+        function updatePassAllButton() {
+            const btn = document.getElementById('passAll100StandaloneBtn');
+            if (!btn) return;
+            const at100 = (allRacks[getDateInput().value] || []).filter(r => r.active && is100Percent(r.testPercent)).length;
+            btn.textContent = at100 ? `Pass All 100% (${at100})` : 'Pass All 100% — none at 100%';
+            btn.disabled = at100 === 0;
         }
 
         function openCheckoutModal() {
