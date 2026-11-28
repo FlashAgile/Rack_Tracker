@@ -286,7 +286,7 @@
         <section id="floorMapTab" class="hidden max-w-[1600px] mx-auto space-y-6" role="tabpanel" aria-labelledby="floorMapTabButton">
             <div class="bg-gray-900 p-6 rounded-2xl border border-gray-800 shadow-xl space-y-4">
                 <h2 class="text-xl font-bold text-blue-300">Floor Map Data</h2>
-                <p class="text-sm text-gray-300"><span class="font-bold text-blue-300">Step 1</span> Paste → <span class="font-bold text-blue-300">Step 2</span> Review (new racks are auto-assigned to in-office techs and saved — fix any stage below) → <span class="font-bold text-blue-300">Step 3</span> Add to Active Racks. In-office techs carry over from the last day you ticked them, so you only change them when the crew changes.</p>
+                <p class="text-sm text-gray-300"><span class="font-bold text-blue-300">Step 1</span> Paste → <span class="font-bold text-blue-300">Step 2</span> Review (new racks are auto-assigned to in-office techs and saved — fix any stage below) → <span class="font-bold text-blue-300">Step 3</span> Add to Active Racks. Racks at 100% go straight to Passed when added. In-office techs carry over from the last day you ticked them, so you only change them when the crew changes.</p>
                 <textarea id="floorMapInput" rows="12" oninput="renderFloorMapResults()"
                     placeholder="Paste the raw floor-map text here..."
                     class="w-full bg-gray-950 p-4 rounded-lg border border-gray-700 text-white text-sm font-mono focus:outline-none focus:border-blue-500 transition"></textarea>
@@ -497,6 +497,7 @@
                 </div>
                 <textarea id="passNotes" placeholder="Action Taken..." class="w-full bg-gray-800 p-3 rounded-lg border border-gray-700 text-white"></textarea>
                 <button id="passConfirmBtn" onclick="confirmPassRack()" class="w-full bg-blue-600 py-3 rounded-xl font-bold text-white disabled:opacity-40 disabled:cursor-not-allowed">Confirm Pass</button>
+                <button id="passAll100Btn" type="button" onclick="confirmPassAll100()" class="w-full bg-green-700 hover:bg-green-600 py-3 rounded-xl font-bold text-white disabled:opacity-40 disabled:cursor-not-allowed">Pass All 100%</button>
             </div>
         </div>
     </div>
@@ -861,6 +862,12 @@
             return 0;
         }
 
+        // Exactly 100% test, however it's written: "100", "100%", "100.0".
+        function is100Percent(percent) {
+            const m = String(percent || '').trim().match(/^(\d+(?:\.\d+)?)\s*%?$/);
+            return !!m && Number(m[1]) === 100;
+        }
+
         function floorMapStageForPercent(percent) {
             const match = String(percent || '').trim().match(/^(\d+(?:\.\d+)?)\s*%?$/);
             if (!match) return '';
@@ -1157,6 +1164,7 @@
             );
             let added = 0;
             let skipped = 0;
+            let autoPassed = 0;
 
             floorMapExtractedRacks.forEach(rack => {
                 const serial = String(rack.serial || '').trim();
@@ -1168,26 +1176,30 @@
                 const id = newId();
                 const draft = floorMapDraftAssignments[floorMapAssignmentKey(rack.serial)];
                 const test = String((draft && draft.stage) || rack.stage || 'RLT').trim().toUpperCase();
+                // Auto-pass: a rack that arrives at exactly 100% goes
+                // straight to Passed (station PASS) instead of Active.
+                const passed = is100Percent(rack.percent);
                 allRacks[date].push({
                     id,
                     serial,
-                    test: stations.includes(test) ? test : 'RLT',
+                    test: passed ? 'PASS' : (stations.includes(test) ? test : 'RLT'),
                     testPercent: String(rack.percent || '').trim(),
                     location: String(rack.location || '').trim(),
                     issuesFound: '',
                     actionTaken: '',
                     checkedBy: String(floorMapAssignments[floorMapAssignmentKey(rack.serial)] || rack.technician || 'UNASSIGNED').trim(),
-                    active: true,
-                    passed: false,
+                    active: !passed,
+                    passed,
                     checkedOut: false
                 });
                 existingSerials.add(serial.toUpperCase());
+                if (passed) autoPassed++;
                 added++;
             });
 
             syncAndRefresh();
             const status = document.getElementById('floorMapImportStatus');
-            status.innerText = `${added} ZORA01 rack${added === 1 ? '' : 's'} added to Active Racks for ${date}.${skipped ? ` ${skipped} duplicate or empty rack${skipped === 1 ? ' was' : 's were'} skipped.` : ''}`;
+            status.innerText = `${added} ZORA01 rack${added === 1 ? '' : 's'} added for ${date}${autoPassed ? ` — ${autoPassed} at 100% went straight to Passed` : ''}.${skipped ? ` ${skipped} duplicate or empty rack${skipped === 1 ? ' was' : 's were'} skipped.` : ''}`;
             status.classList.remove('hidden');
             selectAppTab('rackTrackerTab');
         }
@@ -1754,6 +1766,42 @@ ${stationLines}`;
             }
         }
 
+        // Pass All 100%: one tap passes every active rack at exactly 100%
+        // test % (station set to PASS). The batch can be undone from the
+        // toast for 30 seconds; passed racks can also be clicked back to
+        // Active one by one from the Passed table, as before.
+        let lastPassAllBatch = null; // { date, items: [{ id, test, actionTaken }] }
+        function confirmPassAll100() {
+            const date = getDateInput().value;
+            const action = document.getElementById('passNotes').value;
+            const targets = (allRacks[date] || []).filter(r => r.active && is100Percent(r.testPercent));
+            if (!targets.length) return;
+            lastPassAllBatch = {
+                date,
+                items: targets.map(r => ({ id: String(r.id), test: r.test, actionTaken: r.actionTaken }))
+            };
+            targets.forEach(r => Object.assign(r, { active: false, passed: true, test: 'PASS', ...(action ? { actionTaken: action } : {}) }));
+            syncAndRefresh();
+            toggleModal('passModal');
+            document.getElementById('passNotes').value = '';
+            showToast(`Passed ${targets.length} rack${targets.length === 1 ? '' : 's'} at 100%.`, 'ok', 'Undo', undoPassAll100);
+        }
+
+        function undoPassAll100() {
+            if (!lastPassAllBatch) return;
+            const { date, items } = lastPassAllBatch;
+            let restored = 0;
+            items.forEach(saved => {
+                const rack = (allRacks[date] || []).find(r => String(r.id) === saved.id);
+                if (!rack || !rack.passed) return;
+                Object.assign(rack, { active: true, passed: false, test: saved.test, actionTaken: saved.actionTaken });
+                restored++;
+            });
+            lastPassAllBatch = null;
+            syncAndRefresh();
+            showToast(`Undid Pass All — ${restored} rack${restored === 1 ? '' : 's'} back to Active.`, 'ok');
+        }
+
         function openCheckoutModal() {
             const act = (allRacks[getDateInput().value] || []).filter(r => r.active);
             document.getElementById('checkoutRackSelector').innerHTML = act.length === 0
@@ -1787,6 +1835,10 @@ ${stationLines}`;
                     sorted.map(r => `<option value="${r.id}">${escapeHtml(r.serial)}${r.location ? ' — ' + escapeHtml(r.location) : ''}${pctLabel(r)}</option>`).join('');
             document.getElementById('passRackSerial').value = '';
             document.getElementById('passConfirmBtn').disabled = act.length === 0;
+            const at100 = act.filter(r => is100Percent(r.testPercent)).length;
+            const passAllBtn = document.getElementById('passAll100Btn');
+            passAllBtn.textContent = at100 ? `Pass All 100% (${at100})` : 'Pass All 100% — none at 100%';
+            passAllBtn.disabled = at100 === 0;
             toggleModal('passModal');
         }
 
