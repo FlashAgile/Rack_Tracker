@@ -335,10 +335,11 @@
             <div class="bg-gray-900 p-6 rounded-2xl border border-gray-800 shadow-xl space-y-4">
                 <h2 class="text-xl font-bold text-blue-300">Floor Map Data</h2>
                 <p class="text-sm text-gray-300"><span class="font-bold text-blue-300">Step 1</span> Paste → <span class="font-bold text-blue-300">Step 2</span> Review (new racks are auto-assigned to in-office techs and saved — fix any stage below) → <span class="font-bold text-blue-300">Step 3</span> Add to Active Racks. Racks at 100% go straight to Passed when added. In-office techs carry over from the last day you ticked them, so you only change them when the crew changes. You can paste more than one block — new racks are added to the list below, and nothing already there is wiped.</p>
-                <textarea id="floorMapInput" rows="12" oninput="renderFloorMapResults()"
+                <textarea id="floorMapInput" rows="12" oninput="renderFloorMapResults()" onpaste="onFloorMapPaste(event)"
                     placeholder="Paste the raw floor-map text here..."
                     class="w-full bg-gray-950 p-4 rounded-lg border border-gray-700 text-white text-sm font-mono focus:outline-none focus:border-blue-500 transition"></textarea>
                 <p class="text-gray-400 text-sm">Paste the raw floor-map text. Only ZORA01 racks will be extracted automatically. Missing test stages are inferred from the test percentage; Technician defaults to UNASSIGNED. Pasting another block adds to the list below — racks already there are kept. Use Clear pending racks to start a fresh batch.</p>
+                <p class="text-gray-400 text-sm">Pasting here also adds the text to <span class="font-bold text-green-300">Update Test %</span> below, so racks already in the tracker get their % previewed — nothing changes until you hit Apply there. <button type="button" onclick="sendFloorMapTextToTestUpdate()" class="rounded-lg bg-green-700 px-3 py-1 text-xs font-bold text-white transition hover:bg-green-600">Send this text to Update Test %</button></p>
             </div>
             <div class="bg-gray-900 rounded-2xl border border-gray-800 shadow-xl overflow-hidden">
                 <div class="px-6 py-4 border-b border-gray-800 flex justify-between items-center">
@@ -410,7 +411,7 @@
                     <h2 class="text-xl font-bold text-green-300">Update Test % from Pasted Text</h2>
                     <button type="button" id="testupdate-toggle" onclick="toggleSection('testupdate')" aria-label="Collapse Test % preview" aria-expanded="true" class="text-gray-400 hover:text-white text-xl leading-none px-1 select-none">▾</button>
                 </div>
-                <p class="text-sm text-gray-300">Paste the exact same copied text you use for the Floor Map import — one rack per line, with the rack serial and its test %. A header row with Serial and Test % works too. Matching racks on the selected date get their Test % updated and their Test station follows the % automatically. Nothing changes until you hit Apply.</p>
+                <p class="text-sm text-gray-300">Paste the exact same copied text you use for the Floor Map import — one rack per line, with the rack serial and its test %. A header row with Serial and Test % works too. Text pasted into the Floor Map box above is added here automatically. Matching racks on the selected date get their Test % updated and their Test station follows the % automatically. Nothing changes until you hit Apply.</p>
                 <textarea id="testUpdateInput" rows="8" oninput="renderTestUpdateResults()"
                     placeholder="Paste the copied text here...&#10;e.g.&#9;MGX1234&#9;78%&#10;MGX5678&#9;100%"
                     class="w-full bg-gray-950 p-4 rounded-lg border border-gray-700 text-white text-sm font-mono focus:outline-none focus:border-green-500 transition"></textarea>
@@ -1234,6 +1235,28 @@
                 : 'No ZORA01 racks to add.';
             document.getElementById('floorMapResultCount').innerText =
                 `${pendingCount} rack${pendingCount === 1 ? '' : 's'}`;
+        }
+
+        // Feed the Update Test % section from a Floor Map paste: the same
+        // copied text carries the test % for racks already in the tracker,
+        // so one paste covers both jobs. Appends, never replaces — the
+        // update parser dedupes by serial (latest wins) and Apply still
+        // gates any change.
+        function feedTestUpdateText(text) {
+            if (!text || !String(text).trim()) return;
+            const box = document.getElementById('testUpdateInput');
+            const incoming = String(text).replace(/^\s+|\s+$/g, '');
+            if (!incoming) return;
+            box.value = box.value.trim() ? box.value.replace(/\s+$/, '') + '\n\n' + incoming : incoming;
+            renderTestUpdateResults();
+        }
+        function sendFloorMapTextToTestUpdate() {
+            feedTestUpdateText(document.getElementById('floorMapInput').value);
+            document.getElementById('testUpdateStatus').innerText = 'Floor-map text added to Update Test % — review the preview, then Apply.';
+        }
+        function onFloorMapPaste(event) {
+            const text = event.clipboardData ? event.clipboardData.getData('text') : '';
+            if (text) feedTestUpdateText(text);
         }
 
         // ── Update Test % from pasted text ──────────────────────────
