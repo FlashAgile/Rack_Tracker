@@ -411,7 +411,7 @@
                     <h2 class="text-xl font-bold text-green-300">Update Test % from Pasted Text</h2>
                     <button type="button" id="testupdate-toggle" onclick="toggleSection('testupdate')" aria-label="Collapse Test % preview" aria-expanded="true" class="text-gray-400 hover:text-white text-xl leading-none px-1 select-none">▾</button>
                 </div>
-                <p class="text-sm text-gray-300">Paste the exact same copied text you use for the Floor Map import — one rack per line, with the rack serial and its test %. A header row with Serial and Test % works too. Text pasted into the Floor Map box above is added here automatically. Matching racks on the selected date get their Test % updated and their Test station follows the % automatically. Nothing changes until you hit Apply.</p>
+                <p class="text-sm text-gray-300">Paste the exact same copied text you use for the Floor Map import — one rack per line, with the rack serial and its test %. A header row with Serial and Test % works too. Text pasted into the Floor Map box above is added here automatically. Matching racks on the selected date get their Test % updated and their Test station follows the % automatically. Racks in the text that aren't in the tracker yet are added as new racks when you hit Apply. Nothing changes until you hit Apply.</p>
                 <textarea id="testUpdateInput" rows="8" oninput="renderTestUpdateResults()"
                     placeholder="Paste the copied text here...&#10;e.g.&#9;MGX1234&#9;78%&#10;MGX5678&#9;100%"
                     class="w-full bg-gray-950 p-4 rounded-lg border border-gray-700 text-white text-sm font-mono focus:outline-none focus:border-green-500 transition"></textarea>
@@ -1264,10 +1264,12 @@
         // serial + test %, with or without a header row). Matching racks
         // on the selected date get their Test % updated; the Test station
         // follows the % automatically, same as editing the % by hand.
-        // Nothing is saved until Apply is pressed; the batch can be
-        // undone from the toast for 30 seconds.
-        let testUpdatePreview = []; // [{ serial, percent, rackId, status }]
-        let lastTestUpdateBatch = null; // { date, items: [{ id, testPercent, test }] }
+        // Racks in the text that aren't on the selected date yet are
+        // added as new racks (100% goes straight to Passed, same as the
+        // Floor Map import). Nothing is saved until Apply is pressed;
+        // the batch can be undone from the toast for 30 seconds.
+        let testUpdatePreview = []; // [{ serial, percent, location, rackId, status }]
+        let lastTestUpdateBatch = null; // { date, items: [{ id, testPercent, test }], addedIds: [id] }
         const TEST_UPDATE_STAGES = ['IPU/PR', 'IPU', 'FRU', 'PR', 'RUNIN', 'RL12', 'RML', 'DCT', 'RLT', 'PASS'];
 
         function parseTestUpdateLines() {
@@ -1281,18 +1283,19 @@
                 return normalized.some(name => serialAliases.includes(name)) &&
                     normalized.some(name => percentAliases.includes(name));
             });
-            const found = new Map(); // serial (upper) -> percent, last line wins
-            const addPair = (serial, percent) => {
+            const found = new Map(); // serial (upper) -> { serial, percent, location }, last line wins
+            const addPair = (serial, percent, location) => {
                 const s = String(serial || '').trim();
                 const m = String(percent || '').trim().match(/^(\d+(?:\.\d+)?)\s*%?$/);
                 if (!s || !m) return;
-                found.set(s.toUpperCase(), { serial: s, percent: `${Number(m[1])}%` });
+                found.set(s.toUpperCase(), { serial: s, percent: `${Number(m[1])}%`, location: String(location || '').trim() });
             };
             if (headerIndex >= 0) {
                 const header = rows[headerIndex].map(cell => cell.toLowerCase().replace(/[^a-z0-9%]/g, ''));
                 const sIdx = header.findIndex(name => serialAliases.includes(name));
                 const pIdx = header.findIndex(name => percentAliases.includes(name));
-                rows.slice(headerIndex + 1).forEach(cells => addPair(cells[sIdx], cells[pIdx]));
+                const lIdx = header.findIndex(name => ['location', 'loc', 'racklocation'].includes(name));
+                rows.slice(headerIndex + 1).forEach(cells => addPair(cells[sIdx], cells[pIdx], lIdx >= 0 ? cells[lIdx] : ''));
             } else {
                 // Same positional format as the floor-map paste: a
                 // "ZORA01" line, with the serial split across the two
@@ -1306,7 +1309,7 @@
                         !/^[A-Z0-9]+$/i.test(serialPrefix) ||
                         !/^\d+$/.test(serialSuffix) ||
                         !/^\d+(?:\.\d+)?%$/.test(percent)) return;
-                    addPair(`${serialPrefix}${serialSuffix}`, percent);
+                    addPair(`${serialPrefix}${serialSuffix}`, percent, lines[index - 3]);
                 });
                 // Same row format as the floor-map paste: a row containing
                 // a standalone ZORA01 cell, with the serial and % in the
@@ -1314,7 +1317,7 @@
                 rows.filter(cells => cells.some(value => /\bZORA01\b/i.test(value)))
                     .forEach(cells => {
                         const values = cells.filter(value => !/^ZORA01$/i.test(value));
-                        addPair(values[1], values[3]);
+                        addPair(values[1], values[3], values[0]);
                     });
                 // Generic fallback: any line with a serial and a % on it.
                 lines.forEach((line, i) => {
@@ -1340,7 +1343,7 @@
             const racks = allRacks[date] || [];
             testUpdatePreview = parseTestUpdateLines().map(entry => {
                 const rack = racks.find(r => String(r.serial || '').trim().toUpperCase() === entry.serial.toUpperCase());
-                if (!rack) return { ...entry, rackId: null, status: 'Not in tracker' };
+                if (!rack) return { ...entry, rackId: null, status: 'Will add' };
                 if (!rack.active) return { ...entry, rackId: String(rack.id), status: 'Not active — skipped' };
                 const current = String(rack.testPercent || '').trim();
                 const currentNorm = current ? (current.endsWith('%') ? current : current + '%') : '';
@@ -1355,7 +1358,7 @@
                 tbody.innerHTML = testUpdatePreview.map(entry => {
                     const rack = entry.rackId ? racks.find(r => String(r.id) === entry.rackId) : null;
                     const newStage = floorMapStageForPercent(entry.percent) || (rack ? rack.test : '');
-                    const statusColor = entry.status === 'Will update' ? 'text-green-300' : entry.status === 'No change' ? 'text-gray-400' : 'text-yellow-400';
+                    const statusColor = (entry.status === 'Will update' || entry.status === 'Will add') ? 'text-green-300' : entry.status === 'No change' ? 'text-gray-400' : 'text-yellow-400';
                     return `<tr>
                         <td class="px-4 py-3 font-bold text-blue-300">${escapeHtml(entry.serial)}</td>
                         <td class="px-4 py-3">${escapeHtml(entry.current || (rack ? String(rack.testPercent || '') : ''))}</td>
@@ -1366,28 +1369,31 @@
                 }).join('');
             }
             const updates = testUpdatePreview.filter(e => e.status === 'Will update');
-            const notFound = testUpdatePreview.filter(e => e.status === 'Not in tracker').map(e => e.serial);
+            const toAdd = testUpdatePreview.filter(e => e.status === 'Will add');
             const skipped = testUpdatePreview.filter(e => e.status === 'Not active — skipped').length;
             const btn = document.getElementById('applyTestUpdateButton');
-            btn.disabled = updates.length === 0;
-            btn.textContent = updates.length === 0 ? 'Apply Test % Updates' : `Apply Test % Updates (${updates.length})`;
+            const actionCount = updates.length + toAdd.length;
+            btn.disabled = actionCount === 0;
+            btn.textContent = actionCount === 0 ? 'Apply Test % Updates' : `Apply Test % Updates (${actionCount})`;
             document.getElementById('testUpdateStatus').innerText =
                 testUpdatePreview.length === 0 ? 'No updates yet.' :
                 `${updates.length} rack${updates.length === 1 ? '' : 's'} to update` +
-                (notFound.length ? ` — not in tracker: ${notFound.slice(0, 5).join(', ')}${notFound.length > 5 ? ` (+${notFound.length - 5} more)` : ''}` : '') +
+                (toAdd.length ? ` — ${toAdd.length} new rack${toAdd.length === 1 ? '' : 's'} to add: ${toAdd.slice(0, 5).map(e => e.serial).join(', ')}${toAdd.length > 5 ? ` (+${toAdd.length - 5} more)` : ''}` : '') +
                 (skipped ? ` — ${skipped} already passed/checked out` : '');
         }
 
         function applyTestUpdates() {
             const date = getDateInput().value;
             const targets = testUpdatePreview.filter(e => e.status === 'Will update');
-            if (!targets.length) return;
+            const toAdd = testUpdatePreview.filter(e => e.status === 'Will add');
+            if (!targets.length && !toAdd.length) return;
             lastTestUpdateBatch = {
                 date,
                 items: targets.map(e => {
                     const rack = (allRacks[date] || []).find(r => String(r.id) === e.rackId);
                     return { id: e.rackId, testPercent: rack ? rack.testPercent : '', test: rack ? rack.test : '' };
-                })
+                }),
+                addedIds: []
             };
             targets.forEach(e => {
                 const rack = (allRacks[date] || []).find(r => String(r.id) === e.rackId);
@@ -1397,18 +1403,47 @@
                     test: floorMapStageForPercent(e.percent) || rack.test
                 });
             });
-            const notFound = testUpdatePreview.filter(e => e.status === 'Not in tracker').map(e => e.serial);
+            // Racks in the pasted text that aren't on this date yet get
+            // added as new racks — same shape as the Floor Map import
+            // (location when the text carries it, UNASSIGNED tech, and a
+            // 100% rack goes straight to Passed). Guarded against a
+            // duplicate if the rack was added another way since the
+            // preview was built.
+            if (!allRacks[date]) allRacks[date] = [];
+            toAdd.forEach(e => {
+                if (allRacks[date].some(r => String(r.serial || '').trim().toUpperCase() === e.serial.toUpperCase())) return;
+                const passed = is100Percent(e.percent);
+                const rack = {
+                    id: newId(),
+                    serial: e.serial,
+                    test: passed ? 'PASS' : (floorMapStageForPercent(e.percent) || 'RLT'),
+                    testPercent: e.percent,
+                    location: String(e.location || '').trim(),
+                    issuesFound: '',
+                    actionTaken: '',
+                    checkedBy: 'UNASSIGNED',
+                    active: !passed,
+                    passed,
+                    checkedOut: false
+                };
+                allRacks[date].push(rack);
+                lastTestUpdateBatch.addedIds.push(String(rack.id));
+            });
+            const addedCount = lastTestUpdateBatch.addedIds.length;
             syncAndRefresh();
             renderTestUpdateResults();
             document.getElementById('testUpdateStatus').innerText =
                 `Updated ${targets.length} rack${targets.length === 1 ? '' : 's'}.` +
-                (notFound.length ? ` Not in tracker: ${notFound.slice(0, 5).join(', ')}${notFound.length > 5 ? ` (+${notFound.length - 5} more)` : ''}` : '');
-            showToast(`Updated test % on ${targets.length} rack${targets.length === 1 ? '' : 's'}.`, 'ok', 'Undo', undoTestUpdates);
+                (addedCount ? ` Added ${addedCount} new rack${addedCount === 1 ? '' : 's'}.` : '');
+            const toastParts = [];
+            if (targets.length) toastParts.push(`updated test % on ${targets.length} rack${targets.length === 1 ? '' : 's'}`);
+            if (addedCount) toastParts.push(`added ${addedCount} new rack${addedCount === 1 ? '' : 's'}`);
+            showToast(`${toastParts.join(' and ')}.`, 'ok', 'Undo', undoTestUpdates);
         }
 
         function undoTestUpdates() {
             if (!lastTestUpdateBatch) return;
-            const { date, items } = lastTestUpdateBatch;
+            const { date, items, addedIds } = lastTestUpdateBatch;
             let restored = 0;
             items.forEach(saved => {
                 const rack = (allRacks[date] || []).find(r => String(r.id) === saved.id);
@@ -1416,10 +1451,16 @@
                 Object.assign(rack, { testPercent: saved.testPercent, test: saved.test });
                 restored++;
             });
+            let removed = 0;
+            (addedIds || []).forEach(id => {
+                const arr = allRacks[date] || [];
+                const at = arr.findIndex(r => String(r.id) === String(id));
+                if (at !== -1) { arr.splice(at, 1); removed++; }
+            });
             lastTestUpdateBatch = null;
             syncAndRefresh();
             renderTestUpdateResults();
-            showToast(`Undid test % update — ${restored} rack${restored === 1 ? '' : 's'} restored.`, 'ok');
+            showToast(`Undid test % update — ${restored} rack${restored === 1 ? '' : 's'} restored${removed ? `, ${removed} added rack${removed === 1 ? '' : 's'} removed` : ''}.`, 'ok');
         }
 
         function floorMapAssignmentKey(serial) {
