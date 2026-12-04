@@ -464,6 +464,39 @@
                 </div>
                 <div id="techs-body"><ul id="techsList" class="divide-y divide-gray-800"></ul></div>
             </div>
+            <div class="bg-gray-900 rounded-2xl border border-gray-800 shadow-xl overflow-hidden">
+                <div class="px-6 py-4 border-b border-gray-800 space-y-1">
+                    <div class="flex items-center justify-between gap-3">
+                        <h3 class="font-bold text-gray-200">Assign Techs from Pasted Text</h3>
+                        <button type="button" id="techassign-toggle" onclick="toggleSection('techassign')" aria-label="Collapse Assign Techs" aria-expanded="true" class="text-gray-400 hover:text-white text-xl leading-none px-1 select-none">▾</button>
+                    </div>
+                    <p class="text-sm text-gray-400">Paste the assignment table — location, serial, tech, station, one rack per row. Review the preview, then Assign Techs to update the tech on the Active racks for the selected date.</p>
+                </div>
+                <div id="techassign-body" class="p-6 space-y-4">
+                    <textarea id="techAssignInput" rows="6" oninput="renderTechAssignResults()" placeholder="6W312	QCNAMA2648081	Belinda Brown	Runin"
+                        class="w-full bg-gray-950 p-3 rounded-lg border border-gray-700 text-white font-mono text-sm focus:outline-none focus:border-blue-500"></textarea>
+                    <div class="overflow-x-auto">
+                        <table class="min-w-full text-sm">
+                            <thead>
+                                <tr class="text-left text-gray-400 border-b border-gray-800">
+                                    <th class="px-3 py-2">Serial</th>
+                                    <th class="px-3 py-2">Location</th>
+                                    <th class="px-3 py-2">Station</th>
+                                    <th class="px-3 py-2">Current Tech</th>
+                                    <th class="px-3 py-2">New Tech</th>
+                                    <th class="px-3 py-2">Status</th>
+                                </tr>
+                            </thead>
+                            <tbody id="techAssignPreviewBody"></tbody>
+                        </table>
+                    </div>
+                    <div class="flex flex-wrap items-center gap-3">
+                        <button type="button" id="applyTechAssignButton" onclick="applyTechAssignments()" disabled
+                            class="rounded-xl bg-blue-600 px-5 py-3 font-bold text-white hover:bg-blue-500 disabled:opacity-40 disabled:cursor-not-allowed">Assign Techs</button>
+                        <p id="techAssignStatus" class="text-sm text-gray-400" role="status">No assignments yet.</p>
+                    </div>
+                </div>
+            </div>
         </section>
     </div>
 
@@ -1461,6 +1494,156 @@
             syncAndRefresh();
             renderTestUpdateResults();
             showToast(`Undid test % update — ${restored} rack${restored === 1 ? '' : 's'} restored${removed ? `, ${removed} added rack${removed === 1 ? '' : 's'} removed` : ''}.`, 'ok');
+        }
+
+        // ── Assign Techs from pasted text ───────────────────────────
+        // Paste the assignment table (location, serial, tech, station —
+        // one rack per row, as copied from the test system). Matching
+        // ACTIVE racks on the selected date get their tech updated;
+        // nothing else changes — the station column is shown for review
+        // only. Nothing is saved until Assign Techs is pressed; the
+        // batch can be undone from the toast for 30 seconds.
+        let techAssignPreview = []; // [{ serial, tech, location, station, rackId, status }]
+        let lastTechAssignBatch = null; // { date, items: [{ id, checkedBy }] }
+        const TECH_ASSIGN_STAGES = ['IPU/PR', 'IPU', 'FRU', 'PR', 'RUNIN', 'RL12', 'RML', 'DCT', 'RLT', 'PASS'];
+
+        function parseTechAssignLines() {
+            const raw = document.getElementById('techAssignInput').value;
+            const lines = raw.split(/\r?\n/).map(line => line.trim()).filter(Boolean);
+            const rows = lines.map(splitFloorMapRow);
+            const serialAliases = ['racksn', 'rackserial', 'serial', 'rackid'];
+            const techAliases = ['technician', 'tech', 'checkedby', 'assignedto', 'assigned'];
+            const headerIndex = rows.findIndex(cells => {
+                const normalized = cells.map(cell => cell.toLowerCase().replace(/[^a-z0-9%]/g, ''));
+                return normalized.some(name => serialAliases.includes(name)) &&
+                    normalized.some(name => techAliases.includes(name));
+            });
+            const found = new Map(); // serial (upper) -> { serial, tech, location, station }, last line wins
+            const isStageCell = value => TECH_ASSIGN_STAGES.includes(String(value || '').trim().toUpperCase());
+            const addEntry = (serial, tech, location, station) => {
+                const s = String(serial || '').trim();
+                const t = String(tech || '').trim();
+                if (!s || !t) return;
+                found.set(s.toUpperCase(), { serial: s, tech: t, location: String(location || '').trim(), station: String(station || '').trim() });
+            };
+            // One row of cells (tab/comma/double-space split, or plain
+            // single-space tokens): the serial is the longest token that
+            // looks like a serial (locations are short codes like 6W312,
+            // serials like QCNAMA2648081 are much longer); the tech is
+            // everything between the serial and the station column, so
+            // two-word names stay intact.
+            const parseRowCells = cells => {
+                const serialLike = cells
+                    .map((value, index) => ({ value: String(value || '').trim(), index }))
+                    .filter(({ value }) => /^[A-Z0-9][A-Z0-9-]{3,}$/i.test(value) && /\d/.test(value) &&
+                        !isStageCell(value) && value.toUpperCase() !== 'ZORA01');
+                if (!serialLike.length) return;
+                serialLike.sort((a, b) => b.value.length - a.value.length || a.index - b.index);
+                const sIdx = serialLike[0].index;
+                let end = cells.length;
+                let station = '';
+                if (end > sIdx + 1 && isStageCell(cells[end - 1])) { station = String(cells[end - 1]).trim(); end--; }
+                const tech = cells.slice(sIdx + 1, end).map(value => String(value).trim()).filter(Boolean).join(' ');
+                const location = cells.slice(0, sIdx).map(value => String(value).trim()).filter(Boolean).join(' ');
+                addEntry(cells[sIdx], tech, location, station);
+            };
+            if (headerIndex >= 0) {
+                const header = rows[headerIndex].map(cell => cell.toLowerCase().replace(/[^a-z0-9%]/g, ''));
+                const findIdx = aliases => header.findIndex(name => aliases.includes(name));
+                const sIdx = findIdx(serialAliases);
+                const tIdx = findIdx(techAliases);
+                const lIdx = findIdx(['location', 'loc']);
+                const stIdx = findIdx(['teststage', 'teststation', 'stage', 'test']);
+                rows.slice(headerIndex + 1).forEach(cells => addEntry(cells[sIdx], cells[tIdx], lIdx >= 0 ? cells[lIdx] : '', stIdx >= 0 ? cells[stIdx] : ''));
+            } else {
+                lines.forEach(line => {
+                    const cells = splitFloorMapRow(line);
+                    parseRowCells(cells.length > 1 ? cells : line.trim().split(/\s+/));
+                });
+            }
+            return [...found.values()];
+        }
+
+        function renderTechAssignResults() {
+            const date = getDateInput().value;
+            const racks = allRacks[date] || [];
+            techAssignPreview = parseTechAssignLines().map(entry => {
+                const rack = racks.find(r => String(r.serial || '').trim().toUpperCase() === entry.serial.toUpperCase());
+                if (!rack) return { ...entry, rackId: null, status: 'Not in tracker' };
+                const current = String(rack.checkedBy || '').trim();
+                if (!rack.active) return { ...entry, rackId: String(rack.id), status: 'Not active — skipped', current };
+                if (current.toUpperCase() === entry.tech.toUpperCase()) return { ...entry, rackId: String(rack.id), status: 'No change', current };
+                return { ...entry, rackId: String(rack.id), status: 'Will assign', current };
+            });
+            const tbody = document.getElementById('techAssignPreviewBody');
+            if (!techAssignPreview.length) {
+                const hasInput = document.getElementById('techAssignInput').value.trim().length > 0;
+                tbody.innerHTML = `<tr><td colspan="6" class="px-3 py-4 text-gray-500">${hasInput ? 'No serial + tech pairs found.' : 'Paste the assignment table to preview.'}</td></tr>`;
+            } else {
+                tbody.innerHTML = techAssignPreview.map(entry => {
+                    const statusColor = entry.status === 'Will assign' ? 'text-green-300' : entry.status === 'No change' ? 'text-gray-400' : 'text-yellow-400';
+                    const inRoster = !entry.tech || techs.some(name => String(name).trim().toUpperCase() === entry.tech.toUpperCase());
+                    return `<tr>
+                        <td class="px-3 py-3 font-bold text-blue-300">${escapeHtml(entry.serial)}</td>
+                        <td class="px-3 py-3">${escapeHtml(entry.location)}</td>
+                        <td class="px-3 py-3">${escapeHtml(entry.station)}</td>
+                        <td class="px-3 py-3">${escapeHtml(entry.current || '—')}</td>
+                        <td class="px-3 py-3">${escapeHtml(entry.tech)}${inRoster ? '' : ' <span class="text-yellow-400 text-xs">· not in techs list</span>'}</td>
+                        <td class="px-3 py-3 ${statusColor}">${escapeHtml(entry.status)}</td>
+                    </tr>`;
+                }).join('');
+            }
+            const toAssign = techAssignPreview.filter(e => e.status === 'Will assign');
+            const notFound = techAssignPreview.filter(e => e.status === 'Not in tracker').length;
+            const skipped = techAssignPreview.filter(e => e.status === 'Not active — skipped').length;
+            const btn = document.getElementById('applyTechAssignButton');
+            btn.disabled = toAssign.length === 0;
+            btn.textContent = toAssign.length === 0 ? 'Assign Techs' : `Assign Techs (${toAssign.length})`;
+            document.getElementById('techAssignStatus').innerText =
+                techAssignPreview.length === 0 ? 'No assignments yet.' :
+                `${toAssign.length} rack${toAssign.length === 1 ? '' : 's'} to assign` +
+                (notFound ? ` — ${notFound} not in tracker` : '') +
+                (skipped ? ` — ${skipped} already passed/checked out` : '');
+        }
+
+        function applyTechAssignments() {
+            const date = getDateInput().value;
+            const targets = techAssignPreview.filter(e => e.status === 'Will assign');
+            if (!targets.length) return;
+            lastTechAssignBatch = {
+                date,
+                items: targets.map(e => {
+                    const rack = (allRacks[date] || []).find(r => String(r.id) === e.rackId);
+                    return { id: e.rackId, checkedBy: rack ? rack.checkedBy : '' };
+                })
+            };
+            targets.forEach(e => {
+                const rack = (allRacks[date] || []).find(r => String(r.id) === e.rackId);
+                if (!rack) return;
+                rack.checkedBy = e.tech;
+            });
+            syncAndRefresh();
+            renderTechAssignResults();
+            renderTechs();
+            document.getElementById('techAssignStatus').innerText = `Assigned techs on ${targets.length} rack${targets.length === 1 ? '' : 's'}.`;
+            showToast(`Assigned techs on ${targets.length} rack${targets.length === 1 ? '' : 's'}.`, 'ok', 'Undo', undoTechAssignments);
+        }
+
+        function undoTechAssignments() {
+            if (!lastTechAssignBatch) return;
+            const { date, items } = lastTechAssignBatch;
+            let restored = 0;
+            items.forEach(saved => {
+                const rack = (allRacks[date] || []).find(r => String(r.id) === saved.id);
+                if (!rack) return;
+                rack.checkedBy = saved.checkedBy;
+                restored++;
+            });
+            lastTechAssignBatch = null;
+            syncAndRefresh();
+            renderTechAssignResults();
+            renderTechs();
+            showToast(`Undid tech assignments — ${restored} rack${restored === 1 ? '' : 's'} restored.`, 'ok');
         }
 
         function floorMapAssignmentKey(serial) {
@@ -2949,7 +3132,7 @@ ${stationLines}`;
         // box stays usable while collapsed.
         const COLLAPSED_SECTIONS_KEY = 'rackTrackerCollapsedSections';
         let collapsedSections = safeParse(COLLAPSED_SECTIONS_KEY, {});
-        const COLLAPSIBLE_SECTIONS = ['checkin', 'active', 'watch', 'checkedout', 'passed', 'floormap', 'testupdate', 'techs'];
+        const COLLAPSIBLE_SECTIONS = ['checkin', 'active', 'watch', 'checkedout', 'passed', 'floormap', 'testupdate', 'techs', 'techassign'];
         function toggleSection(sectionId) {
             collapsedSections[sectionId] = !collapsedSections[sectionId];
             localStorage.setItem(COLLAPSED_SECTIONS_KEY, JSON.stringify(collapsedSections));
