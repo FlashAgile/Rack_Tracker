@@ -2086,11 +2086,17 @@
             updateGoalProgress();
         }
 
+        // First-shift passes only: a rack passed by "Second Shift" stays
+        // in the Passed table but never counts toward the day's
+        // first-shift passed total (daily goal, shift notes).
+        const isSecondShiftPass = r => r && r.passed && String(r.checkedBy || '').trim().toUpperCase() === 'SECOND SHIFT';
+        const firstShiftPassedRacks = racks => (racks || []).filter(r => r.passed && !isSecondShiftPass(r));
+
         // Q3: live goal progress — "Passed X / Y — Z to go" + bar.
         function updateGoalProgress() {
             const goal = parseInt(document.getElementById('dailyGoal').value, 10);
             const date = getDateInput().value;
-            const passed = (allRacks[date] || []).filter(r => r.passed).length;
+            const passed = firstShiftPassedRacks(allRacks[date]).length;
             const text = document.getElementById('goalProgressText');
             const count = document.getElementById('goalProgressCount');
             const bar = document.getElementById('goalProgressBar');
@@ -2114,13 +2120,14 @@
         function buildShiftNotesText() {
             const date = getDateInput().value;
             const allForDate = allRacks[date] || [];
-            const totalPassed = allForDate.filter(r => r.passed).length;
+            const totalPassed = firstShiftPassedRacks(allForDate).length;
+            const secondShiftPassed = allForDate.filter(isSecondShiftPass).length;
             const totalCheckedOutForRepair = allForDate.filter(r => r.checkedOut).length;
             const totalActive = allForDate.filter(r => r.active).length;
             const totalReadyForCheckIn = (checkinQueue[date] || []).length;
             // M4: per-tech and per-station counts for the shift lead.
             const byTech = {};
-            allForDate.filter(r => r.passed).forEach(r => {
+            firstShiftPassedRacks(allForDate).forEach(r => {
                 const t = (r.checkedBy || 'UNASSIGNED').trim() || 'UNASSIGNED';
                 byTech[t] = (byTech[t] || 0) + 1;
             });
@@ -2133,7 +2140,7 @@
                 .map(([t, n]) => `  ${t}: ${n} passed`).join('\n') || '  (none yet)';
             const stationLines = Object.entries(byStation).sort((a, b) => b[1] - a[1])
                 .map(([s, n]) => `  ${s}: ${n} active`).join('\n') || '  (none active)';
-            return `Total racks passed today: ${totalPassed}
+            return `Total racks passed today: ${totalPassed}${secondShiftPassed ? `\nSecond Shift passes (not counted in first-shift total): ${secondShiftPassed}` : ''}
 Total racks checked out for Repair: ${totalCheckedOutForRepair}
 Total racks in test: ${totalActive}
 Total racks Ready for Check-In: ${totalReadyForCheckIn}
