@@ -334,11 +334,11 @@
         <section id="floorMapTab" class="hidden max-w-[1600px] mx-auto space-y-6" role="tabpanel" aria-labelledby="floorMapTabButton">
             <div class="bg-gray-900 p-6 rounded-2xl border border-gray-800 shadow-xl space-y-4">
                 <h2 class="text-xl font-bold text-blue-300">Floor Map Data</h2>
-                <p class="text-sm text-gray-300"><span class="font-bold text-blue-300">Step 1</span> Paste → <span class="font-bold text-blue-300">Step 2</span> Review (new racks are auto-assigned to in-office techs and saved — fix any stage below) → <span class="font-bold text-blue-300">Step 3</span> Add to Active Racks. Racks at 100% go straight to Passed when added. In-office techs carry over from the last day you ticked them, so you only change them when the crew changes.</p>
+                <p class="text-sm text-gray-300"><span class="font-bold text-blue-300">Step 1</span> Paste → <span class="font-bold text-blue-300">Step 2</span> Review (new racks are auto-assigned to in-office techs and saved — fix any stage below) → <span class="font-bold text-blue-300">Step 3</span> Add to Active Racks. Racks at 100% go straight to Passed when added. In-office techs carry over from the last day you ticked them, so you only change them when the crew changes. You can paste more than one block — new racks are added to the list below, and nothing already there is wiped.</p>
                 <textarea id="floorMapInput" rows="12" oninput="renderFloorMapResults()"
                     placeholder="Paste the raw floor-map text here..."
                     class="w-full bg-gray-950 p-4 rounded-lg border border-gray-700 text-white text-sm font-mono focus:outline-none focus:border-blue-500 transition"></textarea>
-                <p class="text-gray-400 text-sm">Paste the raw floor-map text. Only ZORA01 racks will be extracted automatically. Missing test stages are inferred from the test percentage; Technician defaults to UNASSIGNED.</p>
+                <p class="text-gray-400 text-sm">Paste the raw floor-map text. Only ZORA01 racks will be extracted automatically. Missing test stages are inferred from the test percentage; Technician defaults to UNASSIGNED. Pasting another block adds to the list below — racks already there are kept. Use Clear pending racks to start a fresh batch.</p>
             </div>
             <div class="bg-gray-900 rounded-2xl border border-gray-800 shadow-xl overflow-hidden">
                 <div class="px-6 py-4 border-b border-gray-800 flex justify-between items-center">
@@ -359,10 +359,11 @@
                                 <th class="px-6 py-3">Test Stage (editable)</th>
                                 <th class="px-6 py-3">Test %</th>
                                 <th class="px-6 py-3">Technician</th>
+                                <th class="px-4 py-3"></th>
                             </tr>
                         </thead>
                         <tbody id="floorMapResultsBody" class="divide-y divide-gray-800">
-                            <tr><td colspan="6" class="px-6 py-4 text-gray-500">Paste floor-map data to see matching racks.</td></tr>
+                            <tr><td colspan="7" class="px-6 py-4 text-gray-500">Paste floor-map data to see matching racks.</td></tr>
                         </tbody>
                     </table>
                 </div>
@@ -395,6 +396,10 @@
                         <button id="addFloorMapRacksButton" type="button" onclick="addFloorMapRacksToTracker()" disabled
                             class="rounded-xl bg-blue-600 px-5 py-3 font-bold text-white transition enabled:hover:bg-blue-500 disabled:cursor-not-allowed disabled:opacity-40">
                             Add ZORA01 Racks to Active Racks
+                        </button>
+                        <button id="clearFloorMapPendingButton" type="button" onclick="clearFloorMapPending()"
+                            class="rounded-xl bg-gray-700 px-5 py-3 font-bold text-gray-300 transition hover:bg-gray-600">
+                            Clear Pending Racks
                         </button>
                     </div>
                 </div>
@@ -759,6 +764,7 @@
             carryOverInOfficeTechs(dInput.value);
             renderTechs();
             renderBulkFloorMapTechOptions();
+            restoreFloorMapPending();
             renderFloorMapResults();
             renderActiveTechFilter();
             loadExtraNotes();
@@ -1189,10 +1195,22 @@
                 }
             }
 
-            floorMapExtractedRacks = extracted;
+            // Merge, don't replace: pasting another block ADDS its racks
+            // to the pending list below. A serial already in the list
+            // keeps its technician and selection, and refreshes its
+            // location/stage/% from the latest paste.
             const newRackKeys = [];
             extracted.forEach(rack => {
                 const key = floorMapAssignmentKey(rack.serial);
+                const existing = floorMapExtractedRacks.find(r => floorMapAssignmentKey(r.serial) === key);
+                if (existing) {
+                    existing.location = rack.location;
+                    existing.stage = rack.stage;
+                    existing.percent = rack.percent;
+                    if (rack.technician) existing.technician = rack.technician;
+                } else {
+                    floorMapExtractedRacks.push(rack);
+                }
                 if (!floorMapDraftAssignments[key]) {
                     newRackKeys.push(key);
                     floorMapDraftAssignments[key] = {
@@ -1205,15 +1223,17 @@
                     floorMapDraftAssignments[key].stage = rack.stage;
                 }
             });
+            saveFloorMapPending();
             renderFloorMapAssignments();
             // New racks just pasted in get auto-assigned (and saved) right
             // away — no Auto-Assign / Save clicks needed for them.
             autoAssignNewFloorMapRacks(newRackKeys);
-            document.getElementById('floorMapAddStatus').innerText = extracted.length
-                ? `${extracted.length} ZORA01 rack${extracted.length === 1 ? '' : 's'} ready to add to ${getDateInput().value}.`
+            const pendingCount = floorMapExtractedRacks.length;
+            document.getElementById('floorMapAddStatus').innerText = pendingCount
+                ? `${pendingCount} ZORA01 rack${pendingCount === 1 ? '' : 's'} ready to add to ${getDateInput().value}.`
                 : 'No ZORA01 racks to add.';
             document.getElementById('floorMapResultCount').innerText =
-                `${extracted.length} rack${extracted.length === 1 ? '' : 's'}`;
+                `${pendingCount} rack${pendingCount === 1 ? '' : 's'}`;
         }
 
         // ── Update Test % from pasted text ──────────────────────────
@@ -1383,11 +1403,59 @@
             return String(serial || '').trim().toUpperCase();
         }
 
+        // Pending floor-map racks survive a page reload: the list is saved
+        // to this browser's localStorage on every change and restored on
+        // load, so a refresh never wipes racks you haven't added yet.
+        const FLOOR_MAP_PENDING_KEY = 'rackTrackerFloorMapPending';
+        function saveFloorMapPending() {
+            try { localStorage.setItem(FLOOR_MAP_PENDING_KEY, JSON.stringify(floorMapExtractedRacks)); } catch (e) { /* storage full — list stays in memory for this visit */ }
+        }
+        function restoreFloorMapPending() {
+            const saved = safeParse(FLOOR_MAP_PENDING_KEY, []);
+            if (!Array.isArray(saved)) return;
+            saved.forEach(rack => {
+                if (!rack || !rack.serial) return;
+                const key = floorMapAssignmentKey(rack.serial);
+                if (floorMapExtractedRacks.some(r => floorMapAssignmentKey(r.serial) === key)) return;
+                floorMapExtractedRacks.push({
+                    location: rack.location || '',
+                    serial: rack.serial,
+                    stage: rack.stage || 'RLT',
+                    percent: rack.percent || '',
+                    technician: rack.technician || ''
+                });
+                if (!floorMapDraftAssignments[key]) {
+                    floorMapDraftAssignments[key] = {
+                        selected: false,
+                        pending: false,
+                        technician: floorMapAssignments[key] || rack.technician || 'UNASSIGNED',
+                        stage: rack.stage || 'RLT'
+                    };
+                }
+            });
+        }
+        function removeFloorMapPendingRack(index) {
+            const rack = floorMapExtractedRacks[index];
+            if (!rack) return;
+            delete floorMapDraftAssignments[floorMapAssignmentKey(rack.serial)];
+            floorMapExtractedRacks.splice(index, 1);
+            saveFloorMapPending();
+            renderFloorMapAssignments();
+        }
+        function clearFloorMapPending() {
+            floorMapExtractedRacks = [];
+            floorMapDraftAssignments = {};
+            saveFloorMapPending();
+            document.getElementById('floorMapInput').value = '';
+            renderFloorMapAssignments();
+            document.getElementById('floorMapAddStatus').innerText = 'Pending list cleared. Paste floor-map data to start a new batch.';
+        }
+
         function renderFloorMapAssignments() {
             const tbody = document.getElementById('floorMapResultsBody');
             if (!floorMapExtractedRacks.length) {
                 const hasInput = document.getElementById('floorMapInput').value.trim().length > 0;
-                tbody.innerHTML = `<tr><td colspan="6" class="px-6 py-4 text-gray-500">${hasInput ? 'No ZORA01 racks found.' : 'Paste floor-map data to see matching racks.'}</td></tr>`;
+                tbody.innerHTML = `<tr><td colspan="7" class="px-6 py-4 text-gray-500">${hasInput ? 'No ZORA01 racks found.' : 'Paste floor-map data to see matching racks.'}</td></tr>`;
                 updateFloorMapSaveButton();
                 return;
             }
@@ -1407,6 +1475,7 @@
                     <td class="px-6 py-4"><select aria-label="Test stage for ${escapeHtml(rack.serial)}" onchange="updateFloorMapDraft(${index}, 'stage', this.value)" class="bg-gray-800 border border-gray-700 rounded p-1 text-xs">${stations.map(s => `<option value="${s}" ${draft.stage === s ? 'selected' : ''}>${s}</option>`).join('')}</select>${draft.stage === 'RUNIN' ? ' <span class="text-xs text-yellow-400" title="23–24% is a 1% window — verify with the floor">⚠ 1% band</span>' : ''}</td>
                     <td class="px-6 py-4">${escapeHtml(rack.percent)}</td>
                     <td class="px-6 py-4">${escapeHtml(draft.technician || 'UNASSIGNED')}${draft.pending ? '<span class="ml-2 text-xs text-yellow-400">UNSAVED</span>' : ''}</td>
+                    <td class="px-4 py-4 text-center"><button type="button" aria-label="Remove ${escapeHtml(rack.serial)} from pending list" onclick="removeFloorMapPendingRack(${index})" class="text-gray-500 hover:text-red-400 text-lg leading-none px-1">✕</button></td>
                 </tr>`;
             }).join('');
             updateFloorMapSaveButton();
@@ -1579,10 +1648,12 @@
             let added = 0;
             let skipped = 0;
             let autoPassed = 0;
+            const handledKeys = new Set();
 
             floorMapExtractedRacks.forEach(rack => {
                 const serial = String(rack.serial || '').trim();
                 if (!serial || existingSerials.has(serial.toUpperCase())) {
+                    if (serial) handledKeys.add(serial.toUpperCase());
                     skipped++;
                     return;
                 }
@@ -1607,11 +1678,23 @@
                     checkedOut: false
                 });
                 existingSerials.add(serial.toUpperCase());
+                handledKeys.add(serial.toUpperCase());
                 if (passed) autoPassed++;
                 added++;
             });
 
             syncAndRefresh();
+            // The racks just added — and any skipped as already in the
+            // tracker — now live in Active/Passed, so drop them from the
+            // pending list. A later paste starts clean instead of
+            // re-showing racks that are already in.
+            if (handledKeys.size) {
+                floorMapExtractedRacks = floorMapExtractedRacks.filter(rack => !handledKeys.has(floorMapAssignmentKey(rack.serial)));
+                handledKeys.forEach(key => delete floorMapDraftAssignments[key]);
+                saveFloorMapPending();
+            }
+            document.getElementById('floorMapInput').value = '';
+            renderFloorMapAssignments();
             const status = document.getElementById('floorMapImportStatus');
             status.innerText = `${added} ZORA01 rack${added === 1 ? '' : 's'} added for ${date}${autoPassed ? ` — ${autoPassed} at 100% went straight to Passed` : ''}.${skipped ? ` ${skipped} duplicate or empty rack${skipped === 1 ? ' was' : 's were'} skipped.` : ''}`;
             status.classList.remove('hidden');
